@@ -116,7 +116,7 @@ Follow the request from the first boundary where evidence stops.
 | Can't connect | `/api/health`, Network request, server console | `configured` only confirms key presence; inspect status/error from `/api/live/session` |
 | 403 | Request `Origin`, `ALLOWED_ORIGINS` | Add exact scheme/host/port and restart; Vite dev proxy preserves origin |
 | Mic/motion unavailable | `window.isSecureContext`, permissions, browser console | Use trusted HTTPS on LAN; invoke permissions from a tap; verify actual hardware |
-| Lost scene after reload | Current `RoomState.scene` versus controller snapshot | Explicitly save or leave before reload; pagehide only flushes stored world |
+| Lost scene after reload | Current `RoomState.scene` versus controller snapshot | Autosave runs 1.5 s after the last scene change and on pagehide; if the top bar shows “Not saved”, storage is blocked (quota/private mode), so save elsewhere or free space |
 | Data differs on phone | Origin/storage key and browser | localStorage is per origin/browser; `/api/world` is separate server memory |
 | Wrong model or stale mode | `/api/health`, URL `voice`, `.env`, restarted process | URL wins; server key/model changes require restart |
 

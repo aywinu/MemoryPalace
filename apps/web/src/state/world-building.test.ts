@@ -18,10 +18,15 @@ describe('world building',()=>{
     expect(WorldStateSchema.parse(start().world).timeOfDay).toBeUndefined();
   });
   it('requires an initial request and matching second confirmation; deletes active room safely',()=>{
-    const initial=start();expect(run(initial,'DELETE_PALACE',{target:'Physics',confirm:true}).result.error?.code).toBe('CONFIRMATION_REQUIRED');
+    // A direct confirm=true with nothing pending only ASKS (never deletes) and records the pending target.
+    const initial=start();const asked=run(initial,'DELETE_PALACE',{target:'Physics',confirm:true});
+    expect(asked.result.ok).toBe(true);expect((asked.result.data as {confirmationRequired?:boolean}).confirmationRequired).toBe(true);expect(asked.state.world).toBe(initial.world);
     let out=run(initial,'DELETE_PALACE',{target:'Physics',confirm:false});expect(out.state.world).toBe(initial.world);
-    expect(run(out.state,'DELETE_PALACE',{target:'Mathematics',confirm:true}).result.ok).toBe(false);
+    // Confirming a different target does not delete it; it just asks about that one instead.
+    const other=run(out.state,'DELETE_PALACE',{target:'Mathematics',confirm:true});expect(other.state.world.palaces).toHaveLength(3);
     out=run(out.state,'DELETE_PALACE',{target:'Physics',confirm:true});expect(out.result.ok).toBe(true);expect(out.state.world.palaces.some(p=>p.id==='palace-physics')).toBe(false);
+    // The learner's later "yes" after a direct confirm=true now works (it used to fail forever).
+    const later=run(asked.state,'DELETE_PALACE',{target:'Physics',confirm:true});expect(later.state.world.palaces.some(p=>p.id==='palace-physics')).toBe(false);
     let room=run(start(),'SELECT_ROOM',{target:'Gravity'}).state;
     room=run(room,'DELETE_ROOM',{target:'Gravity',confirm:false}).state;
     out=run(room,'DELETE_ROOM',{target:'Gravity',confirm:true});expect(out.result.ok).toBe(true);expect(out.state.location.view).toBe('palace');

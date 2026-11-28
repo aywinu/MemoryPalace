@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { loadConfig } from './config/env';
 import { buildServer } from './app';
 import { InMemoryPalaceRepository } from './repositories/in-memory-palace-repository';
+import { FixedWindowRateLimiter } from './services/rate-limiter';
 import { createEmptyScene } from '@memory-palace/shared';
 
 const baseEnv = { ALLOWED_ORIGINS: 'http://localhost:5173' };
@@ -63,5 +64,53 @@ describe('in-memory repository', () => {
     const saved = await repo.saveRoomScene('room-test', { ...createEmptyScene(), revision: 7 });
     expect(saved.scene.revision).toBe(7);
     await expect(repo.listRooms('palace-nope')).rejects.toThrow('not found');
+  });
+});
+
+describe('live session rate limiting', () => {
+  it('limits per client, then recovers after the window', () => {
+    let now = 0;
+    const limiter = new FixedWindowRateLimiter({ perClient: 2, global: 100, windowMs: 1000, now: () => now });
+    expect(limiter.take('a').allowed).toBe(true);
+    expect(limiter.take('a').allowed).toBe(true);
+    expect(limiter.take('a')).toEqual({ allowed: false, scope: 'client', retryAfterSeconds: 1 });
+    expect(limiter.take('b').allowed).toBe(true);
+    now = 1000;
+    expect(limiter.take('a').allowed).toBe(true);
+  });
+
+  it('applies a global cap across clients', () => {
+    const limiter = new FixedWindowRateLimiter({ perClient: 10, global: 2, windowMs: 60_000, now: () => 0 });
+    limiter.take('a');
+    limiter.take('b');
+    expect(limiter.take('c')).toMatchObject({ allowed: false, scope: 'global', retryAfterSeconds: 60 });
+  });
+
+  it('answers 429 with Retry-After and does not call upstream', async () => {
+    const fetchImpl = vi.fn(async () => new Response(JSON.stringify({ session: { id: 'x' }, transport: { type: 'webrtc', sdp: 'a' } }), { status: 201 }));
+    const app = await buildServer({
+      config: loadConfig({ ...baseEnv, OPENAI_API_KEY: 'sk-test', LIVE_SESSION_LIMIT_PER_CLIENT: '1' }),
+      fetchImpl: fetchImpl as unknown as typeof fetch,
+    });
+    const send = () => app.inject({ method: 'POST', url: '/api/live/session', headers: { origin: 'http://localhost:5173' }, payload: { sdp: 'v=0 fake offer' } });
+    expect((await send()).statusCode).toBe(201);
+    const limited = await send();
+    expect(limited.statusCode).toBe(429);
+    expect(limited.headers['retry-after']).toBeDefined();
+    expect(limited.json().error).toBe('rate_limited');
+    expect(fetchImpl).toHaveBeenCalledTimes(1);
+  });
+
+  it('is off by default and never counts missing-key attempts', async () => {
+    const fetchImpl = vi.fn(async () => new Response(JSON.stringify({ session: { id: 'x' }, transport: { type: 'webrtc', sdp: 'a' } }), { status: 201 }));
+    const open = await buildServer({ config: loadConfig({ ...baseEnv, OPENAI_API_KEY: 'sk-test' }), fetchImpl: fetchImpl as unknown as typeof fetch });
+    for (let i = 0; i < 15; i += 1) {
+      const response = await open.inject({ method: 'POST', url: '/api/live/session', headers: { origin: 'http://localhost:5173' }, payload: { sdp: 'v=0 fake offer' } });
+      expect(response.statusCode).toBe(201);
+    }
+    const keyless = await buildServer({ config: loadConfig({ ...baseEnv, LIVE_SESSION_LIMIT_PER_CLIENT: '1' }) });
+    for (let i = 0; i < 3; i += 1) {
+      expect((await keyless.inject({ method: 'POST', url: '/api/live/session', payload: { sdp: 'v=0 fake offer' } })).statusCode).toBe(503);
+    }
   });
 });

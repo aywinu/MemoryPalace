@@ -178,3 +178,60 @@ describe('Round 4 DNA integration', () => {
     await agent.disconnect();
   });
 });
+
+describe('autosave and save failures', () => {
+  function setup(storage: KeyValueStorage) {
+    const scene = new SceneController();
+    const store = new AppStore({
+      repository: new LocalStoragePalaceRepository(storage),
+      initialWorld: createSeedWorld(NOW),
+      captureScene: () => scene.getSnapshot(),
+      saveDebounceMs: 0,
+    });
+    return { scene, store };
+  }
+
+  it('reports a failed write (quota) without throwing, then recovers', async () => {
+    const storage = memoryStorage();
+    let failing = true;
+    const flaky: KeyValueStorage = { ...storage, setItem: (k, v) => (failing ? (() => { throw new Error('QuotaExceededError'); })() : storage.setItem(k, v)) };
+    const { store } = setup(flaky);
+    await expect(store.flush()).resolves.toBeUndefined();
+    expect(store.getSaveStatus()).toBe('error');
+    failing = false;
+    await store.flush();
+    expect(store.getSaveStatus()).toBe('saved');
+  });
+
+  it('autosaves the live scene into the current room only, and a reload restores it', async () => {
+    const storage = memoryStorage();
+    const { scene, store } = setup(storage);
+    store.run('SELECT_ROOM', { target: 'fractions' });
+    scene.load(store.getState().world.palaces[0]!.rooms.find((r) => r.id === 'room-fractions')!.scene);
+    scene.execute({ version: 1, commandId: 'c1', action: 'SPAWN_OBJECT', parameters: { objectId: 'auto-apple', assetId: 'ball', position: { x: 0, y: 1, z: 0 } } } as never);
+    store.autosaveScene();
+    await store.flush();
+    const reloaded = await new LocalStoragePalaceRepository(storage).loadWorld();
+    const rooms = reloaded.palaces.flatMap((p) => p.rooms);
+    expect(rooms.find((r) => r.id === 'room-fractions')!.scene.objects.some((o) => o.id === 'auto-apple')).toBe(true);
+    expect(rooms.filter((r) => r.id !== 'room-fractions').some((r) => r.scene.objects.some((o) => o.id === 'auto-apple'))).toBe(false);
+  });
+
+  it('resetDemo still resets in memory when storage is blocked, and reports it', async () => {
+    const storage = memoryStorage();
+    const blocked: KeyValueStorage = { ...storage, setItem: () => { throw new Error('QuotaExceededError'); } };
+    const { store } = setup(blocked);
+    store.run('SELECT_PALACE', { target: 'palace-mathematics' });
+    await expect(store.resetDemo()).resolves.toBeUndefined();
+    expect(store.getState().location).toEqual({ view: 'world' });
+    expect(store.getState().world.palaces).toHaveLength(3);
+    expect(store.getSaveStatus()).toBe('error');
+  });
+
+  it('does nothing outside a room or when the scene has not changed', () => {
+    const { store } = setup(memoryStorage());
+    const before = store.getState();
+    store.autosaveScene();
+    expect(store.getState()).toBe(before);
+  });
+});

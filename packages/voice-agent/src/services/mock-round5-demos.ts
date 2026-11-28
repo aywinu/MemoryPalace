@@ -1,3 +1,4 @@
+let pendingDelete: { tool: 'delete_room' | 'delete_palace'; target: string } | null = null;
 /** OFFLINE SCRIPTED DEMOS ONLY. Production tools contain no lesson-specific logic. */
 import type { MockContext, MockStep } from './mock-intent-parser';
 const tool=(name:string,args:Record<string,unknown>):MockStep=>({tool:{name,args}});
@@ -21,7 +22,9 @@ export function worldBuildingDemo(text:string,context:MockContext):MockStep[]|un
   for(const [phrase,action] of Object.entries(camera))if(text.includes(phrase))return [tool('camera',{action})];
   if(/give me a tour|tour (of )?(my|the) world/.test(text))return [tool('camera',{action:'tour'})];
   const preset=text.match(/(?:make it|set time to|make the world) (dawn|day|golden|dusk|night)/)?.[1];if(preset)return [tool('set_time_of_day',{preset}),{say:`The world is now set to ${preset}.`}];
-  const deletion=text.match(/(?:delete|remove) (?:the )?(.+?) (palace|island|room)$/);if(deletion)return [tool(deletion[2]==='room'?'delete_room':'delete_palace',{target:deletion[1],confirm:false})];
+  const deletion=text.match(/(?:delete|remove|borra|elimina) (?:the |el |la )?(.+?) (palace|island|room|palacio|isla|sala)$/);
+  if(deletion){pendingDelete={tool:/room|sala/.test(deletion[2]!)?'delete_room':'delete_palace',target:deletion[1]!};return [tool(pendingDelete.tool,{target:pendingDelete.target,confirm:false})];}
+  if(pendingDelete&&/^(yes|yeah|confirm|do it|s[ií]|vale|confirmo)\b/.test(text)){const p=pendingDelete;pendingDelete=null;return [tool(p.tool,{target:p.target,confirm:true})];}
   const movement=text.match(/move (?:the )?(.+?)(?: island| palace)? (left|right|closer|further|up|down)$/);if(movement)return [tool('move_palace',{target:movement[1],direction:movement[2]})];
   if(/put dinosaurs on/.test(text)){const target=text.match(/on (?:the )?(.+?)(?: island| palace)?$/)?.[1];return [tool('decorate_world',{target,items:[{modelKey:'dinosaurs-pack-trex',count:3,placement:'front',behavior:{kind:'wander',speed:0.2}}]}),tool('camera',{action:'look-at',target})];}
   if(/add trees and a fountain/.test(text))return [{say:'The local library has a stone well. I will use that as the water feature alongside four trees.'},tool('decorate_world',{items:[{assetId:'tree',count:4,placement:'around'},{modelKey:'medieval-village-pack-well',placement:'front'}]})];

@@ -139,6 +139,20 @@ function withSceneSaved(state: AppState, next: Location, deps: NavigationDeps): 
   return replaceRoom(state.world, { ...current.room, scene: deps.captureScene(), updatedAt: now }, now);
 }
 
+/**
+ * Copies the live scene into the room being viewed WITHOUT touching its status,
+ * summary or location (used by autosave). Returns the same state when nothing
+ * changed so callers can skip a save.
+ */
+export function captureCurrentRoomScene(state: AppState, deps: NavigationDeps): AppState {
+  const current = currentRoom(state);
+  if (!current) return state;
+  const scene = deps.captureScene();
+  if (scene.revision === current.room.scene.revision) return state;
+  const now = deps.now();
+  return { ...state, world: replaceRoom(state.world, { ...current.room, scene, updatedAt: now }, now) };
+}
+
 function moveTo(state: AppState, location: Location, deps: NavigationDeps): AppState {
   return { ...state, world: withSceneSaved(state, location, deps), location };
 }
@@ -199,8 +213,10 @@ function run(state: AppState, command: NavigationCommand, deps: NavigationDeps):
       const value = found.value, id = 'room' in value ? value.room.id : value.id;
       const name = 'room' in value ? value.room.title : value.name;
       if (!command.parameters.confirm || state.pendingDeletion?.action !== command.action || state.pendingDeletion.id !== id) {
-        const next = command.parameters.confirm ? state : { ...state, pendingDeletion: { action: command.action, id } };
-        return fail(next, command, { code: 'CONFIRMATION_REQUIRED', message: `Delete ${name}${command.action==='DELETE_PALACE'?' and all its rooms':''}? This cannot be undone. Ask the learner and call again with confirm=true only after they agree.` });
+        // Always remember what is pending (a direct confirm=true used to leave nothing pending,
+        // so every later confirm failed). Not an error: the agent must ask, then confirm.
+        const next = { ...state, pendingDeletion: { action: command.action, id } };
+        return ok(next, command, { confirmationRequired: true, target: name, message: `Delete ${name}${command.action==='DELETE_PALACE'?' and all its rooms':''}? This cannot be undone. Ask the learner; if they say yes, call again with confirm=true.` });
       }
       const now = deps.now(); let world = state.world, location = state.location;
       if ('room' in value) {

@@ -4,6 +4,7 @@ import { GptLiveWebRtcAdapter, MockVoiceAgent, buildContextSnapshot } from '@mem
 import { AppStore } from '../state/app-store';
 import { LocalStoragePalaceRepository } from '../state/local-storage-repository';
 import { createAgentToolRouter } from './agent-bridge';
+import { createContextSync } from './context-sync';
 
 /**
  * Composition root: builds and wires the three modules once.
@@ -13,6 +14,8 @@ import { createAgentToolRouter } from './agent-bridge';
  *   AppStore location change ──▶ load that room's saved scene into the SceneController
  *   adapter "interrupted"     ──▶ SceneController.cancelPending()
  */
+
+const SCENE_AUTOSAVE_MS = 1500;
 
 export type VoiceMode = 'mock' | 'live';
 
@@ -66,16 +69,39 @@ export async function createRuntime(mode: VoiceMode = resolveVoiceMode()): Promi
     } else {
       scene.cancelPending('left room');
     }
-    // Keep the live agent's picture of the world current (no-op for the mock).
-    agent.pushContext(contextSnapshot());
   };
   const unsubscribeStore = store.subscribe(syncRoomScene);
+
+  // Keep the live agent's picture current on navigation, creation, renames and
+  // status changes — not on scene edits (no-op for the mock).
+  const contextSync = createContextSync({
+    subscribe: store.subscribe,
+    key: () =>
+      buildContextSnapshot({
+        location: store.describeLocation(),
+        world: summarizeWorld(store.getState().world),
+      }),
+    snapshot: contextSnapshot,
+    push: (note) => agent.pushContext(note),
+  });
 
   const unsubscribeAgent = agent.on((event) => {
     if (event.type === 'interrupted') scene.cancelPending('learner interrupted');
   });
 
-  const onHide = () => void store.flush();
+  // Autosave the live scene shortly after it settles (debounced), only while in a room.
+  let sceneTimer: ReturnType<typeof setTimeout> | null = null;
+  const unsubscribeScene = scene.subscribe(() => {
+    if (store.getState().location.view !== 'room') return;
+    if (sceneTimer) clearTimeout(sceneTimer);
+    sceneTimer = setTimeout(() => store.autosaveScene(), SCENE_AUTOSAVE_MS);
+  });
+
+  const onHide = () => {
+    if (sceneTimer) clearTimeout(sceneTimer);
+    store.autosaveScene(); // capture the latest scene synchronously; localStorage write is sync-ish
+    void store.flush();
+  };
   window.addEventListener('pagehide', onHide);
 
   // Dev/demo helper: ?say=Take me to Mathematics|Let's learn multiplication
@@ -94,7 +120,10 @@ export async function createRuntime(mode: VoiceMode = resolveVoiceMode()): Promi
     mode,
     dispose() {
       unsubscribeStore();
+      contextSync.dispose();
       unsubscribeAgent();
+      unsubscribeScene();
+      if (sceneTimer) clearTimeout(sceneTimer);
       window.removeEventListener('pagehide', onHide);
       void agent.disconnect();
       scene.dispose();
