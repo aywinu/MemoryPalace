@@ -1,0 +1,25 @@
+.sp-root { position: fixed; inset: 0; background: #000; overflow: hidden; color: #eafcff; font: 14px -apple-system, "SF Pro Text", Inter, sans-serif; }
+.sp-bg { position: absolute; inset: -40px; width: calc(100% + 80px); height: calc(100% + 80px); object-fit: cover; filter: blur(36px) brightness(.45) saturate(1.2); }
+.sp-video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; }
+.sp-top { position: absolute; top: 0; left: 0; right: 0; display: flex; gap: 8px; align-items: center; padding: 12px 14px; background: linear-gradient(rgba(0,0,0,.55), transparent); z-index: 3; transition: opacity .3s; }
+.sp-root.fs .sp-top { opacity: 0; }
+.sp-root.fs .sp-top:hover { opacity: 1; }
+.sp-spacer { flex: 1; }
+.sp-btn { appearance: none; border: 1px solid rgba(127,228,255,.28); background: rgba(10,18,30,.6); color: inherit; padding: 7px 12px; border-radius: 10px; font: inherit; cursor: pointer; text-decoration: none; backdrop-filter: blur(8px); }
+.sp-btn:hover { background: rgba(30,50,70,.8); }
+.sp-btn.primary { background: rgba(60,170,220,.35); }
+.sp-badge { display: flex; align-items: center; gap: 8px; padding: 7px 12px; border-radius: 10px; background: rgba(10,18,30,.6); font-weight: 600; }
+.sp-badge i { width: 9px; height: 9px; border-radius: 50%; background: #999; }
+.sp-badge.live i { background: #ff3b4e; box-shadow: 0 0 10px #ff3b4e; animation: sp-pulse 1.4s infinite; }
+.sp-badge.connecting i { background: #ffc94a; }
+.sp-badge.lost i { background: #ff8a3b; }
+@keyframes sp-pulse { 50% { opacity: .35; } }
+.sp-title { font-weight: 700; font-size: 16px; text-shadow: 0 1px 6px #000; }
+.sp-res { opacity: .55; font-size: 12px; }
+.sp-caption { position: absolute; left: 50%; bottom: 28px; transform: translateX(-50%); max-width: min(900px, 86vw); padding: 10px 18px; border-radius: 14px; background: rgba(6,12,20,.68); font-size: 20px; line-height: 1.35; text-align: center; z-index: 2; backdrop-filter: blur(8px); }
+.sp-qr { position: absolute; top: 50%; right: 4vw; transform: translateY(-50%); width: 340px; padding: 20px; border-radius: 18px; background: rgba(8,14,24,.86); border: 1px solid rgba(127,228,255,.25); z-index: 4; text-align: center; backdrop-filter: blur(10px); }
+.sp-qr h2 { margin: 0 0 6px; font-size: 20px; }
+.sp-qr p { margin: 6px 0; opacity: .85; }
+.sp-qr img { width: 260px; height: 260px; border-radius: 10px; margin: 8px auto; display: block; }
+.sp-qr code { display: block; font-size: 11px; word-break: break-all; opacity: .7; }
+.sp-note { font-size: 12px; opacity: .65 !important; }

@@ -2,6 +2,7 @@ import type { AppState } from '../state/navigation';
 import type { AppStore } from '../state/app-store';
 import { useSaveStatus } from '../hooks/useStores';
 import { IconAlert, IconBack, IconClose, IconLayers } from './icons';
+import { ARClassroomButton } from '../experimental/ar-classroom/ARClassroomButton';
 
 interface TopBarProps {
   state: AppState;
@@ -68,6 +69,8 @@ export function TopBar({ state, store, panelOpen, onTogglePanel, compact }: TopB
           )}
         </nav>
       )}
+
+      <ARClassroomButton />
 
       {saveStatus === 'error' && (
         <span className="mp-save-error" role="alert" title="Your browser blocked saving (storage full or private mode). Changes will be lost on reload.">

@@ -12,6 +12,8 @@
     "test": "vitest run --root ../.. apps/web"
   },
   "dependencies": {
+    "@8thwall/engine-binary": "^1.0.0",
+    "@memory-palace/ar-engine": "0.1.0",
     "@memory-palace/scene-engine": "0.1.0",
     "@memory-palace/shared": "0.1.0",
     "@memory-palace/voice-agent": "0.1.0",
@@ -22,11 +24,13 @@
     "maath": "^0.10.8",
     "n8ao": "^2.1.0",
     "postprocessing": "^6.39.6",
+    "qrcode": "^1.5.4",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
     "three": "^0.187.0"
   },
   "devDependencies": {
+    "@types/qrcode": "^1.5.6",
     "@types/react": "^19.3.3",
     "@types/react-dom": "^19.3.0",
     "@types/three": "^0.187.0",

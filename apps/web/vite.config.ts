@@ -1,6 +1,9 @@
+import { fileURLToPath } from 'node:url';
 import { defineConfig, loadEnv, type PluginOption } from 'vite';
 import react from '@vitejs/plugin-react';
 import basicSsl from '@vitejs/plugin-basic-ssl';
+// EXPERIMENTAL (Live AR Classroom): serves the 8th Wall engine binary at /vendor/8thwall/
+import { eighthWallEngine } from './src/experimental/ar-classroom/spatial/vite-plugin-8thwall';
 
 // The repo-root .env is shared by server and web (only VITE_* reaches the browser).
 const ENV_DIR = '../..';
@@ -9,7 +12,7 @@ export default defineConfig(({ mode }) => {
   const env = loadEnv(mode, ENV_DIR, '');
   const https = env.VITE_DEV_HTTPS === '1';
   const apiPort = env.SERVER_PORT || '8787';
-  const plugins: PluginOption[] = [react()];
+  const plugins: PluginOption[] = [react(), eighthWallEngine(fileURLToPath(new URL('../..', import.meta.url)))];
   if (https) plugins.push(basicSsl());
 
   return {

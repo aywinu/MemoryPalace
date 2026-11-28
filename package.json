@@ -6,6 +6,7 @@
   "type": "module",
   "workspaces": [
     "packages/shared",
+    "packages/ar-engine",
     "packages/voice-agent",
     "packages/scene-engine",
     "apps/server",

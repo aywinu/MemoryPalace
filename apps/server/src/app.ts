@@ -7,6 +7,8 @@ import { healthRoutes } from './routes/health';
 import { liveRoutes } from './routes/live';
 import { worldRoutes } from './routes/world';
 import { documentRoutes } from './routes/documents';
+import { arRoutes } from './experimental/ar/routes';
+import { loadArConfig } from './experimental/ar/config';
 
 export interface BuildServerOptions {
   config: ServerConfig;
@@ -23,5 +25,7 @@ export async function buildServer(options: BuildServerOptions): Promise<FastifyI
   await app.register(liveRoutes, { config: options.config, ...(options.fetchImpl ? { fetchImpl: options.fetchImpl } : {}) });
   await app.register(worldRoutes, { repository: options.repository ?? new InMemoryPalaceRepository() });
   await app.register(documentRoutes);
+  // EXPERIMENTAL: Live AR Classroom (isolated under ./experimental/ar)
+  await app.register(arRoutes, { config: loadArConfig(), ...(options.fetchImpl ? { fetchImpl: options.fetchImpl } : {}) });
   return app;
 }
