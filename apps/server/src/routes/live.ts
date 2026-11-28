@@ -19,12 +19,16 @@ const SessionRequestSchema = z.object({
  * anyone who can reach this route can still use the quota. Origin checking is NOT auth.
  */
 export async function liveRoutes(app: FastifyInstance, options: { config: ServerConfig; fetchImpl?: typeof fetch; now?: () => number }) {
-  const limiter = new FixedWindowRateLimiter({
-    perClient: options.config.LIVE_SESSION_LIMIT_PER_CLIENT,
-    global: options.config.LIVE_SESSION_LIMIT_GLOBAL,
-    windowMs: options.config.LIVE_SESSION_LIMIT_WINDOW_MS,
-    ...(options.now ? { now: options.now } : {}),
-  });
+  const perClient = options.config.LIVE_SESSION_LIMIT_PER_CLIENT;
+  const limiter =
+    perClient === undefined
+      ? null
+      : new FixedWindowRateLimiter({
+          perClient,
+          global: options.config.LIVE_SESSION_LIMIT_GLOBAL,
+          windowMs: options.config.LIVE_SESSION_LIMIT_WINDOW_MS,
+          ...(options.now ? { now: options.now } : {}),
+        });
 
   app.post('/api/live/session', { bodyLimit: 64 * 1024 }, async (request, reply) => {
     const origin = request.headers.origin;
@@ -35,7 +39,8 @@ export async function liveRoutes(app: FastifyInstance, options: { config: Server
     if (!parsed.success) {
       return reply.code(400).send({ error: 'invalid_request', message: parsed.error.issues.map((issue) => issue.message).join('; ') });
     }
-    const decision = limiter.take(request.ip);
+    // Only real (keyed) attempts count; a missing-key 503 must not use up quota.
+    const decision = limiter && options.config.OPENAI_API_KEY ? limiter.take(request.ip) : { allowed: true as const };
     if (!decision.allowed) {
       request.log.warn({ scope: decision.scope }, 'GPT-Live session rate limited');
       return reply

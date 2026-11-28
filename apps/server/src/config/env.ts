@@ -17,9 +17,12 @@ const EnvSchema = z.object({
   GPT_LIVE_DELEGATE_MODEL: z.string().default('gpt-5.6-terra'),
   GPT_LIVE_VOICE: z.string().default('marin'),
   OPENAI_BASE_URL: z.string().url().default('https://api.openai.com/v1'),
-  /** Live session creations allowed per client IP per window. */
-  LIVE_SESSION_LIMIT_PER_CLIENT: z.coerce.number().int().min(1).default(10),
-  /** Live session creations allowed across all clients per window. */
+  /**
+   * Live session creations allowed per client IP per window. Unset = limiter OFF
+   * (dev default: behind Vite's proxy every browser shares one loopback IP).
+   */
+  LIVE_SESSION_LIMIT_PER_CLIENT: z.coerce.number().int().min(1).optional(),
+  /** Live session creations allowed across all clients per window (only when the limiter is on). */
   LIVE_SESSION_LIMIT_GLOBAL: z.coerce.number().int().min(1).default(60),
   LIVE_SESSION_LIMIT_WINDOW_MS: z.coerce.number().int().min(1000).default(10 * 60 * 1000),
 });

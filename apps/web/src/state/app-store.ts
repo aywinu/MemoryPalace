@@ -1,4 +1,4 @@
-import { createId, type NavigationCommandInput, type NavigationResult, type PalaceRepository, type SceneSnapshot, type WorldState } from '@memory-palace/shared';
+import { createId, createSeedWorld, type NavigationCommandInput, type NavigationResult, type PalaceRepository, type SceneSnapshot, type WorldState } from '@memory-palace/shared';
 import { captureCurrentRoomScene, describeLocation, executeNavigation, type AppState } from './navigation';
 
 /**
@@ -96,8 +96,17 @@ export class AppStore {
     return this.dispatch({ version: 1, commandId: createId(`ui-${action.toLowerCase()}`), action, parameters }, source);
   }
 
+  /** Never rejects: if storage is blocked the seed world still applies in memory and status shows the error. */
   async resetDemo(): Promise<void> {
-    const world = await this.options.repository.reset();
+    let world: WorldState;
+    try {
+      world = await this.options.repository.reset();
+      this.setSaveStatus('saved');
+    } catch (error) {
+      console.warn('[persistence] reset could not be saved', error);
+      world = createSeedWorld();
+      this.setSaveStatus('error');
+    }
     this.state = { world, location: { view: 'world' } };
     for (const listener of this.listeners) listener();
   }

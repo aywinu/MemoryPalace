@@ -100,4 +100,17 @@ describe('live session rate limiting', () => {
     expect(limited.json().error).toBe('rate_limited');
     expect(fetchImpl).toHaveBeenCalledTimes(1);
   });
+
+  it('is off by default and never counts missing-key attempts', async () => {
+    const fetchImpl = vi.fn(async () => new Response(JSON.stringify({ session: { id: 'x' }, transport: { type: 'webrtc', sdp: 'a' } }), { status: 201 }));
+    const open = await buildServer({ config: loadConfig({ ...baseEnv, OPENAI_API_KEY: 'sk-test' }), fetchImpl: fetchImpl as unknown as typeof fetch });
+    for (let i = 0; i < 15; i += 1) {
+      const response = await open.inject({ method: 'POST', url: '/api/live/session', headers: { origin: 'http://localhost:5173' }, payload: { sdp: 'v=0 fake offer' } });
+      expect(response.statusCode).toBe(201);
+    }
+    const keyless = await buildServer({ config: loadConfig({ ...baseEnv, LIVE_SESSION_LIMIT_PER_CLIENT: '1' }) });
+    for (let i = 0; i < 3; i += 1) {
+      expect((await keyless.inject({ method: 'POST', url: '/api/live/session', payload: { sdp: 'v=0 fake offer' } })).statusCode).toBe(503);
+    }
+  });
 });

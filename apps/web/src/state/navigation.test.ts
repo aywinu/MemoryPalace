@@ -195,6 +195,17 @@ describe('autosave and save failures', () => {
     expect(rooms.filter((r) => r.id !== 'room-fractions').some((r) => r.scene.objects.some((o) => o.id === 'auto-apple'))).toBe(false);
   });
 
+  it('resetDemo still resets in memory when storage is blocked, and reports it', async () => {
+    const storage = memoryStorage();
+    const blocked: KeyValueStorage = { ...storage, setItem: () => { throw new Error('QuotaExceededError'); } };
+    const { store } = setup(blocked);
+    store.run('SELECT_PALACE', { target: 'palace-mathematics' });
+    await expect(store.resetDemo()).resolves.toBeUndefined();
+    expect(store.getState().location).toEqual({ view: 'world' });
+    expect(store.getState().world.palaces).toHaveLength(3);
+    expect(store.getSaveStatus()).toBe('error');
+  });
+
   it('does nothing outside a room or when the scene has not changed', () => {
     const { store } = setup(memoryStorage());
     const before = store.getState();

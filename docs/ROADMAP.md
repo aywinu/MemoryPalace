@@ -22,7 +22,7 @@ Status labels: **✅ done in bootstrap** means code exists (see verification col
 | P0 | Interruption during explanation | ⏳ todo | Andrés + Zihao; observe speech behavior, cancel queued visuals, no stale lesson overwrite |
 | P0 | Save fifth Mathematics room and show growth | ⏳ todo | All; real-device saved scene survives re-entry/reload and fountain is visible |
 | P0 | Sites compatibility and audience decision | ⏳ todo | Zihao + team; test actual runtime/build/session path, resolve audience before publication |
-| P0 for public access | App auth and session rate limiting | 🟡 rate limit done, auth todo | Andrés + Zihao; in-memory per-IP/global 429 limiter on `/api/live/session` (Node-tested, resets on restart, needs `trustProxy` review behind a proxy); app auth still missing, so not safe for public access yet |
+| P0 for public access | App auth and session rate limiting | 🟡 rate limit done, auth todo | Andrés + Zihao; opt-in in-memory per-IP/global 429 limiter on `/api/live/session` (set `LIVE_SESSION_LIMIT_PER_CLIENT`; Node-tested, resets on restart; behind any proxy, incl. Vite dev, all clients share one IP, so review `trustProxy` before enabling); app auth still missing, so not safe for public access yet |
 | P0 | Timed honest demo and fallback rehearsal | ⏳ todo | All; two consecutive 90–120 s runs, mock announced if used |
 | P1 | Context pushes on all relevant state changes | 🟡 implemented, needs live check | Zihao + Andrés; debounced/deduped in `context-sync.ts`, Node-tested only; verify tap/create/rename/“where am I” in a real Live session |
 | P1 | Delayed-command outcome/stale-delegation handling | ⏳ todo | All; scheduled failure and interruption behavior observable, protocol defined first |

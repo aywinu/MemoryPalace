@@ -82,7 +82,7 @@ export function AgentDock({ agent, voice, state }: { agent: VoiceAgentAdapter; v
               <strong>{errorView.title}</strong>
               <span>{errorView.hint}</span>
               <span className="mp-error__actions">
-                {!isMock && errorView.actions.includes('retry') && (
+                {!isMock && !connected && voice.status !== 'connecting' && errorView.actions.includes('retry') && (
                   <button
                     type="button"
                     className="mp-button mp-button--ghost"
