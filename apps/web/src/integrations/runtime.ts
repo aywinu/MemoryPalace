@@ -4,6 +4,7 @@ import { GptLiveWebRtcAdapter, MockVoiceAgent, buildContextSnapshot } from '@mem
 import { AppStore } from '../state/app-store';
 import { LocalStoragePalaceRepository } from '../state/local-storage-repository';
 import { createAgentToolRouter } from './agent-bridge';
+import { createContextSync } from './context-sync';
 
 /**
  * Composition root: builds and wires the three modules once.
@@ -68,10 +69,21 @@ export async function createRuntime(mode: VoiceMode = resolveVoiceMode()): Promi
     } else {
       scene.cancelPending('left room');
     }
-    // Keep the live agent's picture of the world current (no-op for the mock).
-    agent.pushContext(contextSnapshot());
   };
   const unsubscribeStore = store.subscribe(syncRoomScene);
+
+  // Keep the live agent's picture current on navigation, creation, renames and
+  // status changes — not on scene edits (no-op for the mock).
+  const contextSync = createContextSync({
+    subscribe: store.subscribe,
+    key: () =>
+      buildContextSnapshot({
+        location: store.describeLocation(),
+        world: summarizeWorld(store.getState().world),
+      }),
+    snapshot: contextSnapshot,
+    push: (note) => agent.pushContext(note),
+  });
 
   const unsubscribeAgent = agent.on((event) => {
     if (event.type === 'interrupted') scene.cancelPending('learner interrupted');
@@ -108,6 +120,7 @@ export async function createRuntime(mode: VoiceMode = resolveVoiceMode()): Promi
     mode,
     dispose() {
       unsubscribeStore();
+      contextSync.dispose();
       unsubscribeAgent();
       unsubscribeScene();
       if (sceneTimer) clearTimeout(sceneTimer);
