@@ -46,6 +46,9 @@ button { cursor: pointer; }
   background: var(--paper); backdrop-filter: blur(14px) saturate(1.4); -webkit-backdrop-filter: blur(14px) saturate(1.4);
 }
 .mp-save-error { color: var(--danger); font-size: 0.8rem; font-weight: 600; white-space: nowrap; }
+.mp-error--box { display: flex; flex-direction: column; gap: 0.25rem; }
+.mp-error__actions { display: flex; flex-wrap: wrap; gap: 0.4rem; margin-top: 0.2rem; }
+.mp-error__actions .mp-button { text-decoration: none; min-height: 2.5rem; display: inline-flex; align-items: center; }
 .mp-error { margin: 0.4rem 0 0; color: var(--danger); font-size: 0.85rem; }
 .mp-muted { margin: 0 0 0.6rem; color: var(--ink-soft); font-size: 0.9rem; }
 .mp-hint { margin: 0.4rem 0 0; font-size: 0.8rem; color: var(--ink-soft); background: var(--paper-solid); padding: 0.4rem 0.6rem; border-radius: 10px; max-width: 16rem; }

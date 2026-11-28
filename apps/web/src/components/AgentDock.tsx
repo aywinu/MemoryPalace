@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type FormEvent } from 'react';
 import type { VoiceAgentAdapter } from '@memory-palace/shared';
 import type { useVoiceAgent } from '../hooks/useVoiceAgent';
 import type { AppState } from '../state/navigation';
+import { describeVoiceError, mockModeUrl } from '../integrations/voice-errors';
 
 type Voice = ReturnType<typeof useVoiceAgent>;
 
@@ -46,6 +47,7 @@ export function AgentDock({ agent, voice, state }: { agent: VoiceAgentAdapter; v
 
   const recent = voice.transcript.slice(-8);
   const toolFailed = voice.lastTool && !voice.lastTool.ok;
+  const errorView = voice.error ? describeVoiceError(voice.error) : null;
 
   return (
     <section className={`mp-dock${expanded ? '' : ' mp-dock--collapsed'}`} aria-label="Palace guide">
@@ -75,10 +77,39 @@ export function AgentDock({ agent, voice, state }: { agent: VoiceAgentAdapter; v
             ))}
           </ol>
 
-          {(voice.error || toolFailed) && (
-            <p className="mp-error" role="alert">
-              {voice.error ?? `Tool ${voice.lastTool?.name} failed`}
-            </p>
+          {errorView ? (
+            <div className="mp-error mp-error--box" role="alert" title={errorView.detail}>
+              <strong>{errorView.title}</strong>
+              <span>{errorView.hint}</span>
+              <span className="mp-error__actions">
+                {!isMock && errorView.actions.includes('retry') && (
+                  <button
+                    type="button"
+                    className="mp-button mp-button--ghost"
+                    onClick={() => {
+                      voice.clearError();
+                      void voice.connect();
+                    }}
+                  >
+                    Try again
+                  </button>
+                )}
+                {!isMock && errorView.actions.includes('mock') && (
+                  <a className="mp-button mp-button--ghost" href={mockModeUrl(window.location.href)}>
+                    Use typed demo (mock)
+                  </a>
+                )}
+                <button type="button" className="mp-button mp-button--ghost" onClick={voice.clearError}>
+                  Dismiss
+                </button>
+              </span>
+            </div>
+          ) : (
+            toolFailed && (
+              <p className="mp-error" role="alert">
+                That didn&apos;t work here. Try asking another way.
+              </p>
+            )
           )}
 
           {isMock && (

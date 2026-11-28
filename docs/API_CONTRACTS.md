@@ -397,7 +397,7 @@ Concurrent renderer additions also define `ModelDefinition` (`source:'glb'`, `pa
 | Route | Request | Response |
 |---|---|---|
 | `GET /api/health` | None | 200 `{status:'ok',service:'memory-palace-server',time,gptLive:{configured,model,delegateModel}}` |
-| `POST /api/live/session` | JSON `{sdp:string(10..60000),context?:string(≤4000)}`; 64 KiB body limit | 201 `{sessionId,sdp}`; 400 invalid request; 403 disallowed present Origin; 503 missing key; mapped upstream error |
+| `POST /api/live/session` | JSON `{sdp:string(10..60000),context?:string(≤4000)}`; 64 KiB body limit | 201 `{sessionId,sdp}`; 400 invalid request; 403 disallowed present Origin; 429 `rate_limited` + `Retry-After` (per client IP and global, fixed window, in-memory; env `LIVE_SESSION_LIMIT_*`); 503 missing key; mapped upstream error |
 | `GET /api/world` | None | 200 `WorldState` from server memory |
 | `PUT /api/world` | `WorldState`; 2 MiB body limit | 204; 400 `invalid_world` |
 | `GET /api/palaces/:palaceId/rooms` | Path id | 200 `RoomState[]`; 404 `not_found` |
