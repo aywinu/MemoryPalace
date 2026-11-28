@@ -58,7 +58,9 @@ export class LocalStoragePalaceRepository implements PalaceRepository {
     try {
       this.storage.setItem(STORAGE_KEY, JSON.stringify(world));
     } catch (error) {
+      // Rethrown so AppStore can show "not saved"; callers that ignore it keep the old behaviour.
       console.warn('[persistence] could not save (quota or private mode)', error);
+      throw error;
     }
   }
 

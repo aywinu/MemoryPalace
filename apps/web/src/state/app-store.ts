@@ -1,5 +1,5 @@
 import { createId, type NavigationCommandInput, type NavigationResult, type PalaceRepository, type SceneSnapshot, type WorldState } from '@memory-palace/shared';
-import { describeLocation, executeNavigation, type AppState } from './navigation';
+import { captureCurrentRoomScene, describeLocation, executeNavigation, type AppState } from './navigation';
 
 /**
  * The app's single source of truth for world + location.
@@ -8,6 +8,9 @@ import { describeLocation, executeNavigation, type AppState } from './navigation
  */
 
 export type NavigationSource = 'ui' | 'voice' | 'system';
+
+/** idle = nothing to save yet; error = the last write failed (data only in memory). */
+export type SaveStatus = 'idle' | 'saving' | 'saved' | 'error';
 
 export interface DispatchRecord {
   source: NavigationSource;
@@ -27,6 +30,8 @@ export class AppStore {
   private readonly listeners = new Set<() => void>();
   private readonly dispatchListeners = new Set<(record: DispatchRecord) => void>();
   private saveTimer: ReturnType<typeof setTimeout> | null = null;
+  private saveStatus: SaveStatus = 'idle';
+  private readonly saveListeners = new Set<() => void>();
 
   constructor(private readonly options: AppStoreOptions) {
     this.state = { world: options.initialWorld, location: { view: 'world' } };
@@ -42,6 +47,28 @@ export class AppStore {
   onDispatch(listener: (record: DispatchRecord) => void): () => void {
     this.dispatchListeners.add(listener);
     return () => this.dispatchListeners.delete(listener);
+  }
+
+  getSaveStatus = (): SaveStatus => this.saveStatus;
+
+  subscribeSaveStatus = (listener: () => void): (() => void) => {
+    this.saveListeners.add(listener);
+    return () => this.saveListeners.delete(listener);
+  };
+
+  /**
+   * Autosave: stores the live scene into the room on screen. Does not change
+   * location, so the runtime's room-id guard never reloads the scene.
+   */
+  autosaveScene(): void {
+    const state = captureCurrentRoomScene(this.state, {
+      now: this.options.now ?? (() => new Date().toISOString()),
+      captureScene: this.options.captureScene,
+    });
+    if (state === this.state) return;
+    this.state = state;
+    this.scheduleSave();
+    for (const listener of this.listeners) listener();
   }
 
   describeLocation() {
@@ -75,10 +102,25 @@ export class AppStore {
     for (const listener of this.listeners) listener();
   }
 
-  flush(): Promise<void> {
+  /** Never rejects: a failed write is reported through getSaveStatus() instead. */
+  async flush(): Promise<void> {
     if (this.saveTimer) clearTimeout(this.saveTimer);
     this.saveTimer = null;
-    return this.options.repository.saveWorld(this.state.world);
+    this.setSaveStatus('saving');
+    try {
+      await this.options.repository.saveWorld(this.state.world);
+      // A newer change may have scheduled another save while this one ran.
+      this.setSaveStatus(this.saveTimer ? 'saving' : 'saved');
+    } catch (error) {
+      console.warn('[persistence] save failed', error);
+      this.setSaveStatus('error');
+    }
+  }
+
+  private setSaveStatus(status: SaveStatus): void {
+    if (status === this.saveStatus) return;
+    this.saveStatus = status;
+    for (const listener of this.saveListeners) listener();
   }
 
   private scheduleSave(): void {

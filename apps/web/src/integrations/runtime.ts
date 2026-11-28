@@ -14,6 +14,8 @@ import { createAgentToolRouter } from './agent-bridge';
  *   adapter "interrupted"     ──▶ SceneController.cancelPending()
  */
 
+const SCENE_AUTOSAVE_MS = 1500;
+
 export type VoiceMode = 'mock' | 'live';
 
 export interface Runtime {
@@ -75,7 +77,19 @@ export async function createRuntime(mode: VoiceMode = resolveVoiceMode()): Promi
     if (event.type === 'interrupted') scene.cancelPending('learner interrupted');
   });
 
-  const onHide = () => void store.flush();
+  // Autosave the live scene shortly after it settles (debounced), only while in a room.
+  let sceneTimer: ReturnType<typeof setTimeout> | null = null;
+  const unsubscribeScene = scene.subscribe(() => {
+    if (store.getState().location.view !== 'room') return;
+    if (sceneTimer) clearTimeout(sceneTimer);
+    sceneTimer = setTimeout(() => store.autosaveScene(), SCENE_AUTOSAVE_MS);
+  });
+
+  const onHide = () => {
+    if (sceneTimer) clearTimeout(sceneTimer);
+    store.autosaveScene(); // capture the latest scene synchronously; localStorage write is sync-ish
+    void store.flush();
+  };
   window.addEventListener('pagehide', onHide);
 
   // Dev/demo helper: ?say=Take me to Mathematics|Let's learn multiplication
@@ -95,6 +109,8 @@ export async function createRuntime(mode: VoiceMode = resolveVoiceMode()): Promi
     dispose() {
       unsubscribeStore();
       unsubscribeAgent();
+      unsubscribeScene();
+      if (sceneTimer) clearTimeout(sceneTimer);
       window.removeEventListener('pagehide', onHide);
       void agent.disconnect();
       scene.dispose();

@@ -1,8 +1,10 @@
 import type { AppState } from '../state/navigation';
 import type { AppStore } from '../state/app-store';
+import { useSaveStatus } from '../hooks/useStores';
 
 export function TopBar({ state, store, onReset }: { state: AppState; store: AppStore; onReset: () => void }) {
   const { location, world } = state;
+  const saveStatus = useSaveStatus(store);
   const palace = location.view === 'world' ? undefined : world.palaces.find((p) => p.id === location.palaceId);
   const room = location.view === 'room' ? palace?.rooms.find((r) => r.id === location.roomId) : undefined;
 
@@ -34,6 +36,11 @@ export function TopBar({ state, store, onReset }: { state: AppState; store: AppS
           </>
         )}
       </nav>
+      {saveStatus === 'error' && (
+        <span className="mp-save-error" role="alert" title="Your browser blocked saving (storage full or private mode). Changes will be lost on reload.">
+          ⚠ Not saved
+        </span>
+      )}
       <button type="button" className="mp-icon-button mp-icon-button--quiet" title="Reset demo world" aria-label="Reset demo world" onClick={onReset}>
         ↺
       </button>

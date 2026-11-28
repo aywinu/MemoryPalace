@@ -137,6 +137,20 @@ function withSceneSaved(state: AppState, next: Location, deps: NavigationDeps): 
   return replaceRoom(state.world, { ...current.room, scene: deps.captureScene(), updatedAt: now }, now);
 }
 
+/**
+ * Copies the live scene into the room being viewed WITHOUT touching its status,
+ * summary or location (used by autosave). Returns the same state when nothing
+ * changed so callers can skip a save.
+ */
+export function captureCurrentRoomScene(state: AppState, deps: NavigationDeps): AppState {
+  const current = currentRoom(state);
+  if (!current) return state;
+  const scene = deps.captureScene();
+  if (scene.revision === current.room.scene.revision) return state;
+  const now = deps.now();
+  return { ...state, world: replaceRoom(state.world, { ...current.room, scene, updatedAt: now }, now) };
+}
+
 function moveTo(state: AppState, location: Location, deps: NavigationDeps): AppState {
   return { world: withSceneSaved(state, location, deps), location };
 }
