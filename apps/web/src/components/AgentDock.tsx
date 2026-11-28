@@ -88,8 +88,8 @@ function CompactDock({ agent, voice, state }: DockProps) {
 
   return (
     <>
-      {caption && !drawerOpen && (
-        <p className={`mp-caption${caption.partial ? ' mp-caption--partial' : ''}`} aria-live="polite">
+      {caption && (
+        <p className={`mp-caption${caption.partial ? ' mp-caption--partial' : ''}${drawerOpen ? ' mp-caption--beside-drawer' : ''}`} aria-live="polite">
           {caption.text}
         </p>
       )}
