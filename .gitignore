@@ -16,3 +16,14 @@ coverage/
 .idea/
 *.log
 .claude/settings.local.json
+
+# Standalone Sites checkout; publish through its own repository only.
+/deploy/sites/
+
+# Video production: keep sources, ignore heavy media and build output
+/video/**/node_modules/
+/video/out/
+/video/audio/
+/video/andres/
+/video/remotion/public/*.mp4
+/video/remotion/public/*.wav
