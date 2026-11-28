@@ -167,9 +167,9 @@ Use `MemoryPalaceCanvasProps`: world, location, scene, palace/room callbacks, op
 
 ## 9. Persistence: current behavior and migration path
 
-Current `LocalStoragePalaceRepository` uses `memory-palace:world:v1`. Loading parses `WorldStateSchema`; invalid JSON/schema falls back to seed. It can fall back to memory if access to localStorage is unavailable. Writes catch quota/private-mode exceptions and only warn. The store debounces changed-world saves by 300 ms; `flush()` writes current world. There is no authentication, user isolation beyond browser storage, cloud sync, or migration framework.
+Current `LocalStoragePalaceRepository` uses `memory-palace:world:v1`. Loading parses `WorldStateSchema`; invalid JSON/schema falls back to seed. It can fall back to memory if access to localStorage is unavailable. `saveWorld` logs and rethrows quota/private-mode exceptions; `AppStore.flush()` catches them, never rejects, and exposes `getSaveStatus()` (`idle|saving|saved|error`), shown as a “Not saved” badge in `TopBar`. The store debounces changed-world saves by 300 ms; `flush()` writes current world. There is no authentication, user isolation beyond browser storage, cloud sync, or migration framework.
 
-**Critical limitation:** controller scene edits are not continuously copied into `RoomState.scene`. Leaving a room or explicit `SAVE_ROOM_PROGRESS` captures them. `pagehide` only flushes the world and does not capture unsaved scene changes. Use explicit save/leave before reload in demos. Reload returns to world view; location is not persisted.
+**Scene autosave (implemented, device-untested):** while in a room, scene changes are copied into that room's `RoomState.scene` 1.5 s after the last change (`AppStore.autosaveScene`, wired in `runtime.ts`) and on `pagehide`. Leaving a room and `SAVE_ROOM_PROGRESS` still capture too. Reload returns to world view; location is not persisted. `pagehide` cannot await anything async, so a future network repository must not rely on it.
 
 ### P1 robust autosave and feedback
 
