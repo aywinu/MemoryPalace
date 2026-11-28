@@ -248,7 +248,7 @@ export default function ARClassroomPage() {
       <header className="ar-top">
         <a className="ar-glass ar-btn" href="/" aria-label="Back to Memory Palace" title="Back to Memory Palace"><Svg d="back" /><span className="ar-hide-sm">Memory Palace</span></a>
         <div className="ar-title ar-glass"><b>Live AR Classroom</b><i className={`ar-dot ${live}`} />{connLabel}</div>
-        {mirror && <div className={`ar-title ar-glass ar-mirror ${mirror}`} title="Live Spectator mirroring to the laptop"><i className={`ar-dot ${mirror === 'live' ? 'connected' : mirror === 'error' ? 'error' : 'connecting'}`} />{mirror === 'live' ? 'Mirroring' : 'Mirror…'}</div>}
+        {mirror && <div className={`ar-title ar-glass ar-mirror ${mirror}`} title="Live Spectator mirroring to the laptop"><i className={`ar-dot ${mirror === 'live' || mirror === 'relay' ? 'connected' : mirror === 'error' ? 'error' : 'connecting'}`} />{mirror === 'live' || mirror === 'relay' ? 'Mirroring' : 'Mirror…'}</div>}
         <div className="ar-spacer" />
         <button className={`ar-glass ar-icon${consent ? ' on' : ''}`} onClick={() => { const v = !consent; setConsent(v); localStorage.setItem('ar.vision.consent', v ? '1' : '0'); }} aria-pressed={consent} title={consent ? 'AI may look at single camera frames you request (click to revoke)' : 'Allow AI to analyse single camera frames'}><Svg d="eye" /></button>
         <button className="ar-glass ar-icon" onClick={() => void inspectNow()} disabled={visionBusy || (spatialMode === 'world' ? (track.status === 'off' || track.status === 'failed') : cam.status !== 'active')} title="Inspect: send ONE frame to the AI now"><Svg d="camera" /></button>

@@ -26,6 +26,11 @@ export default function SpectatorPage() {
   const [showQr, setShowQr] = useState(true);
   const [fs, setFs] = useState(false);
   const [res, setRes] = useState('');
+  const [relayLive, setRelayLive] = useState(false);
+  const [logs, setLogs] = useState<string[]>([]);
+  const [showLog, setShowLog] = useState(false);
+  const [imgKey, setImgKey] = useState(0);
+  useEffect(() => { if (relayLive) { setImgKey((k) => k + 1); setShowQr(false); } }, [relayLive]);
   const video = useRef<HTMLVideoElement>(null);
   const bg = useRef<HTMLVideoElement>(null);
   const pcRef = useRef<RTCPeerConnection | null>(null);
@@ -53,6 +58,7 @@ export default function SpectatorPage() {
         if (pc !== pcRef.current) return;
         const s = pc.connectionState;
         if (s === 'connected') { setConn('live'); setShowQr(false); }
+        else if (s === 'connecting' || s === 'new') setConn('connecting');
         else if (s === 'failed' || s === 'disconnected') setConn('lost');
       };
       setConn('connecting');
@@ -64,14 +70,24 @@ export default function SpectatorPage() {
     const poll = async () => {
       if (stopped || busy) return; busy = true;
       try {
-        const st = (await (await api(room)).json()) as { offerV: number; offerSdp: string | null };
+        const st = (await (await api(room)).json()) as { offerV: number; offerSdp: string | null; frameAt: number; now: number; meta: SpectatorMeta | null };
+        const rl = st.frameAt > 0 && st.now - st.frameAt < 2500;
+        setRelayLive(rl);
+        if (rl && st.meta && pcRef.current?.connectionState !== 'connected') setMeta(st.meta);
         if (st.offerV > handled && st.offerSdp) { handled = st.offerV; await accept(st.offerV, st.offerSdp); }
       } catch { /* retry next tick */ } finally { busy = false; }
     };
-    // Tell an already-running phone to send a fresh offer (viewer reload), then poll.
-    void api(room, '/want', {}).then(poll);
+    // Chrome hides LAN IPs behind .local mDNS names (unresolvable over an iPhone hotspot) unless the page holds a
+    // media permission: grab the mic permission for a moment (no audio is recorded), then ask the phone for a fresh offer.
+    const unlock = navigator.mediaDevices?.getUserMedia
+      ? Promise.race([navigator.mediaDevices.getUserMedia({ audio: true }).then((s) => { s.getTracks().forEach((t) => t.stop()); }).catch(() => undefined), new Promise((r) => setTimeout(r, 4000))])
+      : Promise.resolve();
+    void unlock.then(() => api(room, '/want', {})).then(poll);
     const t = setInterval(() => void poll(), 800);
-    const sz = setInterval(() => { const v = video.current; if (v?.videoWidth) setRes(`${v.videoWidth}×${v.videoHeight}`); }, 1000);
+    const sz = setInterval(() => {
+      const v = video.current; if (v?.videoWidth) setRes(`${v.videoWidth}×${v.videoHeight}`);
+      void api(room, '/log').then((r) => r.json()).then((d: { logs: string[] }) => setLogs(d.logs)).catch(() => undefined);
+    }, 1500);
     return () => { stopped = true; clearInterval(t); clearInterval(sz); pcRef.current?.close(); pcRef.current = null; };
   }, [room]);
 
@@ -80,25 +96,30 @@ export default function SpectatorPage() {
 
   const toggleFs = () => { if (document.fullscreenElement) void document.exitFullscreen(); else void document.documentElement.requestFullscreen?.().catch(() => undefined); };
   const reconnect = () => { setConn('waiting'); void api(room, '/want', {}); };
-  const label = conn === 'live' ? 'LIVE from iPhone' : conn === 'connecting' ? 'Connecting…' : conn === 'lost' ? 'Connection lost — waiting for the iPhone' : 'Waiting for the iPhone';
+  const rtc = conn === 'live';
+  const relay = !rtc && relayLive;
+  const label = rtc ? 'LIVE from iPhone' : relay ? 'LIVE from iPhone (relay)' : conn === 'connecting' ? 'Connecting…' : conn === 'lost' ? 'Connection lost — waiting for the iPhone' : 'Waiting for the iPhone';
 
   return (
     <div className={`sp-root${fs ? ' fs' : ''}`}>
       <video ref={bg} className="sp-bg" autoPlay muted playsInline />
-      <video ref={video} className="sp-video" autoPlay muted playsInline />
-      {meta.caption && conn === 'live' && <div className="sp-caption">{meta.caption}</div>}
+      <video ref={video} className="sp-video" autoPlay muted playsInline style={{ visibility: rtc ? 'visible' : 'hidden' }} />
+      {!rtc && <img className="sp-video" key={imgKey} src={`/api/ar/spectate/${room}/mjpeg?k=${imgKey}`} alt="" style={{ visibility: relay ? 'visible' : 'hidden' }} />}
+      {meta.caption && (rtc || relay) && <div className="sp-caption">{meta.caption}</div>}
       <header className="sp-top">
         <a className="sp-btn" href="/ar-classroom">← AR Classroom</a>
-        <div className={`sp-badge ${conn}`}><i />{label}{conn === 'live' && meta.track ? ` · ${meta.track}` : ''}</div>
-        {meta.title && conn === 'live' && <div className="sp-title">{meta.title}</div>}
+        <div className={`sp-badge ${rtc || relay ? 'live' : conn}`}><i />{label}{(rtc || relay) && meta.track ? ` · ${meta.track}` : ''}</div>
+        {meta.title && (rtc || relay) && <div className="sp-title">{meta.title}</div>}
         <div className="sp-spacer" />
         {conn === 'live' && <span className="sp-res">{res}</span>}
         <button className="sp-btn" onClick={() => setMuted(!muted)} title="GPT Live voice from the phone. Keep muted if the laptop is near the phone (echo).">{muted ? '🔇 Voice muted' : '🔊 Voice on'}</button>
         <button className="sp-btn" onClick={() => setShowQr(!showQr)}>QR</button>
+        <button className="sp-btn" onClick={() => setShowLog(!showLog)}>Log</button>
         <button className="sp-btn" onClick={reconnect} title="Ask the phone to reconnect">↻</button>
         <button className="sp-btn primary" onClick={toggleFs}>{fs ? 'Exit fullscreen' : '⛶ Fullscreen'}</button>
       </header>
-      {(showQr || conn !== 'live') && (
+      {showLog && <pre className="sp-log">{logs.slice(-30).join('\n') || 'No messages from the phone yet.'}</pre>}
+      {(showQr || (!rtc && !relay)) && (
         <section className="sp-qr">
           <h2>Live Spectator</h2>
           <p>Scan with the iPhone camera to mirror its AR view here.</p>
