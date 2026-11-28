@@ -1,0 +1,33 @@
+{
+  "name": "@memory-palace/scene-engine",
+  "version": "0.1.0",
+  "private": true,
+  "description": "React Three Fiber renderer for the knowledge world, palaces and learning rooms, driven by validated scene commands.",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./core": "./src/core.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc -p tsconfig.json",
+    "test": "vitest run --root ../.. packages/scene-engine"
+  },
+  "dependencies": {
+    "@memory-palace/shared": "0.1.0"
+  },
+  "peerDependencies": {
+    "@react-three/drei": "^10.7.9",
+    "@react-three/fiber": "^9.8.2",
+    "react": "^19.3.1",
+    "three": "^0.187.0"
+  },
+  "devDependencies": {
+    "@react-three/drei": "^10.7.9",
+    "@react-three/fiber": "^9.8.2",
+    "@types/react": "^19.3.3",
+    "@types/three": "^0.187.0",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "three": "^0.187.0"
+  }
+}

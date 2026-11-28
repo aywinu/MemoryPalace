@@ -1,0 +1,33 @@
+{
+  "name": "memory-palace",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Memory Palace — step inside your knowledge. A voice-first 3D learning world powered by OpenAI GPT-Live.",
+  "type": "module",
+  "workspaces": [
+    "packages/shared",
+    "packages/voice-agent",
+    "packages/scene-engine",
+    "apps/server",
+    "apps/web"
+  ],
+  "scripts": {
+    "dev": "concurrently -n server,web -c blue,magenta \"npm run dev -w @memory-palace/server\" \"npm run dev -w @memory-palace/web\"",
+    "dev:web": "npm run dev -w @memory-palace/web",
+    "dev:server": "npm run dev -w @memory-palace/server",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "typecheck": "npm run typecheck --workspaces --if-present",
+    "build": "npm run build --workspaces --if-present",
+    "verify": "npm run typecheck && npm test && npm run build"
+  },
+  "engines": {
+    "node": ">=20.19.0"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.11",
+    "concurrently": "^10.0.7",
+    "typescript": "^7.0.2",
+    "vitest": "^5.1.2"
+  }
+}

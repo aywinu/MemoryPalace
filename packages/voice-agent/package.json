@@ -1,0 +1,19 @@
+{
+  "name": "@memory-palace/voice-agent",
+  "version": "0.1.0",
+  "private": true,
+  "description": "GPT-Live voice tutor: WebRTC adapter, tool definitions, tool routing, prompts and a clearly-labelled mock adapter.",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./server": "./src/server.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc -p tsconfig.json",
+    "test": "vitest run --root ../.. packages/voice-agent"
+  },
+  "dependencies": {
+    "@memory-palace/shared": "0.1.0",
+    "zod": "^4.6.7"
+  }
+}

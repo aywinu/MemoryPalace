@@ -1,0 +1,24 @@
+{
+  "name": "@memory-palace/server",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Fastify API: health, GPT-Live session creation (holds the API key), demo persistence, document upload stub.",
+  "type": "module",
+  "scripts": {
+    "dev": "tsx watch --env-file-if-exists=../../.env src/index.ts",
+    "start": "tsx --env-file-if-exists=../../.env src/index.ts",
+    "typecheck": "tsc -p tsconfig.json",
+    "build": "tsc -p tsconfig.json",
+    "test": "vitest run --root ../.. apps/server"
+  },
+  "dependencies": {
+    "@fastify/cors": "^11.4.3",
+    "@memory-palace/shared": "0.1.0",
+    "@memory-palace/voice-agent": "0.1.0",
+    "fastify": "^5.12.8",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "tsx": "^4.23.15"
+  }
+}

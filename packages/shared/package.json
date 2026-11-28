@@ -1,0 +1,17 @@
+{
+  "name": "@memory-palace/shared",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Versioned, Zod-validated contracts shared by the voice agent, the app shell and the scene engine.",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc -p tsconfig.json",
+    "test": "vitest run --root ../.. packages/shared"
+  },
+  "dependencies": {
+    "zod": "^4.6.7"
+  }
+}
