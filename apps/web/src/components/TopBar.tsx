@@ -1,5 +1,6 @@
 import type { AppState } from '../state/navigation';
 import type { AppStore } from '../state/app-store';
+import { ARClassroomButton } from '../experimental/ar-classroom/ARClassroomButton';
 
 export function TopBar({ state, store, onReset }: { state: AppState; store: AppStore; onReset: () => void }) {
   const { location, world } = state;
@@ -34,6 +35,7 @@ export function TopBar({ state, store, onReset }: { state: AppState; store: AppS
           </>
         )}
       </nav>
+      <ARClassroomButton />
       <button type="button" className="mp-icon-button mp-icon-button--quiet" title="Reset demo world" aria-label="Reset demo world" onClick={onReset}>
         ↺
       </button>

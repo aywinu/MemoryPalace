@@ -1,0 +1,13 @@
+{
+  "name": "@memory-palace/ar-engine",
+  "version": "0.1.0",
+  "private": true,
+  "description": "EXPERIMENTAL (Live AR Classroom): declarative, validated, AI-authored 3D scene schema, safe expression evaluator and scene-state reducer. No React, no eval.",
+  "type": "module",
+  "exports": { ".": "./src/index.ts" },
+  "scripts": {
+    "typecheck": "tsc -p tsconfig.json",
+    "test": "vitest run --root ../.. packages/ar-engine"
+  },
+  "dependencies": { "zod": "^4.6.7" }
+}
