@@ -11,6 +11,7 @@ import { ArStore } from './ar-store';
 import { createToolRunner } from './ar-tools';
 import { ArLiveClient, type LiveStatus } from './live-adapter';
 import { isMobile, useCamera, useMicDevices } from './useCamera';
+import { spectateRoomFromUrl, SpectatorSender, type SenderStatus } from './spectator/sender';
 import './ar-classroom.css';
 
 class CanvasGuard extends Component<{ children: ReactNode }, { err: string | null }> {
@@ -37,6 +38,7 @@ const Icon = {
   pause: <path d="M8 5v14M16 5v14" />,
   play: <path d="M7 5l12 7-12 7z" />,
   x: <path d="M6 6l12 12M18 6L6 18" />,
+  cast: <path d="M3 7V5h18v14h-6M3 11a8 8 0 0 1 8 8M3 15a4 4 0 0 1 4 4M3 19h.01" />,
   cube: <path d="M12 3l8 4.5v9L12 21l-8-4.5v-9zM12 12l8-4.5M12 12v9M12 12L4 7.5" />,
 };
 const Svg = ({ d, size = 20 }: { d: keyof typeof Icon; size?: number }) => (
@@ -76,6 +78,16 @@ export default function ARClassroomPage() {
   const [cardOpen, setCardOpen] = useState(() => window.innerWidth > 640 && window.innerHeight > 520);
   const [fullscreen, setFullscreen] = useState(false);
   const liveRef = useRef<ArLiveClient | null>(null);
+  const [spectateRoom] = useState(spectateRoomFromUrl);
+  const [mirror, setMirror] = useState<SenderStatus | null>(null);
+  const metaRef = useRef({ title: '', caption: '', track: '', live: '' });
+  const senderRef = useRef<SpectatorSender | null>(null);
+  useEffect(() => {
+    if (!spectateRoom) return;
+    const s = new SpectatorSender(spectateRoom, { getAudio: () => liveRef.current?.remoteStream ?? null, getMeta: () => metaRef.current, onStatus: setMirror });
+    senderRef.current = s; setMirror(s.status);
+    return () => { s.stop(); senderRef.current = null; };
+  }, [spectateRoom]);
 
   consentRef.current = consent;
   const runner = useMemo(() => createToolRunner({
@@ -214,6 +226,10 @@ export default function ARClassroomPage() {
     : { key: 'listening', label: 'Listening' };
   const connLabel = live === 'connected' ? 'GPT Live connected' : live === 'connecting' ? 'Connecting' : live === 'error' ? 'Error' : 'Not connected';
   const hasScene = s.order.length > 0;
+  metaRef.current = {
+    title: hasScene ? s.title : '', caption: caption.assistant, live: connLabel,
+    track: spatialMode === 'world' ? (track.status === 'normal' ? 'World tracking 6DoF' : track.status) : spatialMode === 'orientation' ? 'Rotation only 3DoF' : 'Screen overlay',
+  };
   const mobile = isMobile();
 
   return (
@@ -232,6 +248,7 @@ export default function ARClassroomPage() {
       <header className="ar-top">
         <a className="ar-glass ar-btn" href="/" aria-label="Back to Memory Palace" title="Back to Memory Palace"><Svg d="back" /><span className="ar-hide-sm">Memory Palace</span></a>
         <div className="ar-title ar-glass"><b>Live AR Classroom</b><i className={`ar-dot ${live}`} />{connLabel}</div>
+        {mirror && <div className={`ar-title ar-glass ar-mirror ${mirror}`} title="Live Spectator mirroring to the laptop"><i className={`ar-dot ${mirror === 'live' ? 'connected' : mirror === 'error' ? 'error' : 'connecting'}`} />{mirror === 'live' ? 'Mirroring' : 'Mirror…'}</div>}
         <div className="ar-spacer" />
         <button className={`ar-glass ar-icon${consent ? ' on' : ''}`} onClick={() => { const v = !consent; setConsent(v); localStorage.setItem('ar.vision.consent', v ? '1' : '0'); }} aria-pressed={consent} title={consent ? 'AI may look at single camera frames you request (click to revoke)' : 'Allow AI to analyse single camera frames'}><Svg d="eye" /></button>
         <button className="ar-glass ar-icon" onClick={() => void inspectNow()} disabled={visionBusy || (spatialMode === 'world' ? (track.status === 'off' || track.status === 'failed') : cam.status !== 'active')} title="Inspect: send ONE frame to the AI now"><Svg d="camera" /></button>
@@ -239,6 +256,7 @@ export default function ARClassroomPage() {
         <button className="ar-glass ar-icon" onClick={() => setPop(pop === 'camera' ? null : 'camera')} title="Camera & microphone"><Svg d="flip" /></button>
         <button className={`ar-glass ar-icon${spatialMode !== 'overlay' ? ' on' : ''}`} onClick={() => setPop(pop === 'spatial' ? null : 'spatial')} title="Spatial AR: anchor the model in your room"><Svg d="cube" /></button>
         <button className="ar-glass ar-icon" onClick={() => setPop(pop === 'setup' ? null : 'setup')} title="Use your iPhone"><Svg d="phone" /></button>
+        {!mobile && <a className="ar-glass ar-btn" href="/ar-classroom/spectate" target="_blank" rel="noreferrer" title="Live Spectator: mirror the iPhone's AR view on this screen"><Svg d="cast" /><span className="ar-hide-sm">Spectator</span></a>}
         {canFullscreen && <button className="ar-glass ar-icon" onClick={toggleFullscreen} aria-pressed={fullscreen} title="Fullscreen"><Svg d="full" /></button>}
       </header>
 

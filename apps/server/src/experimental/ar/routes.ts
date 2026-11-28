@@ -4,6 +4,7 @@ import type { ArConfig } from './config';
 import { isLocalOrigin, lanAddresses } from './config';
 import { describeImage, generatePatch, generateScene, streamScene } from './generation-service';
 import { createArLiveSession } from './live-session';
+import { spectateRoutes } from './spectate';
 
 const ImageUrl = z.string().max(1_800_000).regex(/^data:image\/(jpeg|png|webp);base64,/);
 const GenerateBody = z.object({
@@ -27,6 +28,7 @@ function limiter(max: number, windowMs: number) {
 
 export async function arRoutes(app: FastifyInstance, options: { config: ArConfig; fetchImpl?: typeof fetch }) {
   const { config, fetchImpl } = options;
+  await spectateRoutes(app);
   const genLimit = limiter(40, 60_000), liveLimit = limiter(12, 60_000), visionLimit = limiter(20, 60_000);
 
   const guard = (request: FastifyRequest, reply: FastifyReply, ok: () => boolean) => {

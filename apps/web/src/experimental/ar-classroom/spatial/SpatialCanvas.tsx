@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef } from 'react';
 import { advance, Canvas, useFrame, useThree } from '@react-three/fiber';
 import { ContactShadows } from '@react-three/drei';
 import * as THREE from 'three';
+import { SPECTATING } from '../spectator/sender';
 import type { SceneState } from '@memory-palace/ar-engine';
 import { LabelScaleCtx, SceneView, type SimClock } from '../SceneRenderer';
 import { rayPlaneHit, type Anchor, type TrackingProvider } from './tracking';
@@ -143,7 +144,7 @@ export function SpatialCanvas({ provider, state, clock, controls, placing, onTap
         frameloop={provider.drivesRenderLoop ? 'never' : 'always'}
         camera={{ manual: true, near: 0.01, far: 1000, position: [0, 1.4, 0] }}
         dpr={[1, 2]}
-        gl={{ alpha: true, antialias: true, powerPreference: 'high-performance' }}
+        gl={{ alpha: true, antialias: true, powerPreference: 'high-performance', preserveDrawingBuffer: SPECTATING }}
         onCreated={({ gl }) => { gl.setClearColor(0x000000, 0); gl.toneMapping = THREE.ACESFilmicToneMapping; gl.outputColorSpace = THREE.SRGBColorSpace; }}
       >
         <LoopBridge provider={provider} />

@@ -38,6 +38,8 @@ export class ArLiveClient {
   private dc: RTCDataChannel | null = null;
   private mic: MediaStream | null = null;
   private audio: HTMLAudioElement | null = null;
+  /** GPT Live's remote voice stream (relayed to the Live Spectator view). */
+  remoteStream: MediaStream | null = null;
   private handled = new Set<string>();
   private inFlight = 0;
   private awaiting = 0;
@@ -66,7 +68,7 @@ export class ArLiveClient {
       this.pc = pc;
       this.audio = Object.assign(document.createElement('audio'), { autoplay: true });
       (this.audio as HTMLAudioElement & { playsInline?: boolean }).playsInline = true;
-      pc.ontrack = (e) => { if (this.audio) { this.audio.srcObject = e.streams[0] ?? null; void this.audio.play().catch(() => undefined); } };
+      pc.ontrack = (e) => { this.remoteStream = e.streams[0] ?? new MediaStream([e.track]); if (this.audio) { this.audio.srcObject = e.streams[0] ?? null; void this.audio.play().catch(() => undefined); } };
       pc.onconnectionstatechange = () => { if (pc.connectionState === 'failed' || pc.connectionState === 'disconnected') this.fail(`WebRTC ${pc.connectionState}`); };
       this.mic.getAudioTracks().forEach((t) => pc.addTrack(t, this.mic!));
       const dc = pc.createDataChannel('oai-events');
@@ -207,6 +209,7 @@ export class ArLiveClient {
     this.dc?.close(); this.pc?.close();
     this.mic?.getTracks().forEach((t) => t.stop());
     if (this.audio) { this.audio.srcObject = null; this.audio = null; }
+    this.remoteStream = null;
     this.dc = null; this.pc = null; this.mic = null;
     this.handled.clear(); this.inFlight = 0; this.awaiting = 0; this.asstSpeaking = false; this.userSpeaking = false;
   }

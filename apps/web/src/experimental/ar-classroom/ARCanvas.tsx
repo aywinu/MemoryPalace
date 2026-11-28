@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef } from 'react';
 import { Canvas, useFrame, useThree } from '@react-three/fiber';
 import { ContactShadows } from '@react-three/drei';
 import * as THREE from 'three';
+import { SPECTATING } from './spectator/sender';
 import type { SceneState } from '@memory-palace/ar-engine';
 import { SceneView, type SimClock } from './SceneRenderer';
 
@@ -97,7 +98,7 @@ export function ARCanvas({ state, clock, onFps }: { state: SceneState; clock: Si
   const camera = useMemo(() => ({ position: [0, 1.2, 11] as [number, number, number], fov: 42, near: 0.1, far: 100 }), []);
   return (
     <div ref={wrap} className="ar-canvas-wrap">
-      <Canvas camera={camera} dpr={[1, 2]} gl={{ alpha: true, antialias: true, powerPreference: 'high-performance' }} onCreated={({ gl }) => { gl.setClearColor(0x000000, 0); gl.toneMapping = THREE.ACESFilmicToneMapping; gl.outputColorSpace = THREE.SRGBColorSpace; }}>
+      <Canvas camera={camera} dpr={[1, 2]} gl={{ alpha: true, antialias: true, powerPreference: 'high-performance', preserveDrawingBuffer: SPECTATING }} onCreated={({ gl }) => { gl.setClearColor(0x000000, 0); gl.toneMapping = THREE.ACESFilmicToneMapping; gl.outputColorSpace = THREE.SRGBColorSpace; }}>
         <hemisphereLight args={['#dff4ff', '#223347', 1.1]} />
         <directionalLight position={[5, 8, 6]} intensity={2.2} />
         <directionalLight position={[-6, 2, -4]} intensity={0.9} color="#7fb6ff" />

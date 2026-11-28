@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { spectatorHook } from '../spectator/sender';
 import type { CameraPose, HitResult, TrackingProvider, TrackingStatus } from './tracking';
 
 /**
@@ -133,6 +134,7 @@ export class Xr8WorldProvider implements TrackingProvider {
           }
         }
         self.onRender?.();
+        spectatorHook.tick?.(); // Live Spectator: composite while the WebGL buffers are still valid
       },
       onException: (e: unknown) => self.setStatus('failed', `Tracking engine error: ${e instanceof Error ? e.message : String(e)}`),
     };
