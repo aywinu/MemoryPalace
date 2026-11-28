@@ -15,7 +15,7 @@ function pickPreferred(devices: CamDevice[], saved: string | null): CamDevice | 
 }
 
 /** Camera access + Continuity-Camera-aware device selection. Releases every track on unmount/pagehide. */
-export function useCamera() {
+export function useCamera(enabled = true) {
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const streamRef = useRef<MediaStream | null>(null);
   const [status, setStatus] = useState<CameraStatus>('idle');
@@ -88,6 +88,7 @@ export function useCamera() {
   }, [refreshDevices, stop]);
 
   useEffect(() => {
+    if (!enabled) { gen.current++; stop(); setStatus('idle'); return; }
     void start(null);
     const onChange = () => void refreshDevices().then((cams) => {
       // An iPhone just became available (Continuity Camera) and we are not using one → switch to it.
@@ -100,7 +101,7 @@ export function useCamera() {
     const onHide = () => stop();
     window.addEventListener('pagehide', onHide);
     return () => { gen.current++; navigator.mediaDevices?.removeEventListener?.('devicechange', onChange); window.removeEventListener('pagehide', onHide); stop(); };
-  }, [start, stop, refreshDevices]);
+  }, [start, stop, refreshDevices, enabled]);
 
   const select = useCallback((id: string) => { localStorage.setItem(KEY + '.manual', '1'); void start(id); }, [start]);
   const flip = useCallback(() => {

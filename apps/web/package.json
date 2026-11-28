@@ -12,6 +12,7 @@
     "test": "vitest run --root ../.. apps/web"
   },
   "dependencies": {
+    "@8thwall/engine-binary": "^1.0.0",
     "@memory-palace/ar-engine": "0.1.0",
     "@memory-palace/scene-engine": "0.1.0",
     "@memory-palace/shared": "0.1.0",

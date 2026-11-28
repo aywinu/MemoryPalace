@@ -5,11 +5,15 @@ import { captureFrame } from './camera-capture';
 export interface ToolHost {
   store: ArStore;
   getVideo: () => HTMLVideoElement | null;
+  /** Optional custom snapshot source (e.g. the tracking engine's camera canvas). */
+  captureImage?: () => Promise<string | null>;
   /** UI consent for sending frames to the vision model. */
   hasVisionConsent: () => boolean;
   /** Called when a frame is about to be sent (UI shows an indicator). */
   onFrameSent: (thumb: string) => void;
   apiBase?: string;
+  /** True while content is world-anchored: view changes come from the learner walking, not from moving the content. */
+  isSpatial?: () => boolean;
   /** Called when a background generation finishes (voice model is told so it can narrate it). */
   onBackgroundResult?: (note: string, ok: boolean) => void;
 }
@@ -52,7 +56,8 @@ export function createToolRunner(host: ToolHost) {
   async function visionDescribe(question: string): Promise<{ text: string; thumb: string } | { error: string }> {
     if (visionCount >= MAX_VISION_PER_SESSION) return { error: 'camera-analysis limit for this session reached' };
     if (performance.now() - lastVisionAt < MIN_VISION_GAP_MS) return { error: 'camera was analysed a moment ago; wait a few seconds' };
-    const frame = captureFrame(host.getVideo());
+    const custom = host.captureImage ? await host.captureImage() : undefined;
+    const frame = custom !== undefined ? (custom ? { dataUrl: custom } : null) : captureFrame(host.getVideo());
     if (!frame) return { error: 'camera is not ready' };
     visionCount++; lastVisionAt = performance.now();
     host.onFrameSent(frame.dataUrl);
@@ -70,7 +75,7 @@ export function createToolRunner(host: ToolHost) {
     const job = store.beginJob('scene', args.request);
     const t0 = performance.now();
     let imageDataUrl: string | undefined;
-    if (attachFrame && host.hasVisionConsent()) imageDataUrl = captureFrame(host.getVideo())?.dataUrl;
+    if (attachFrame && host.hasVisionConsent()) imageDataUrl = (host.captureImage ? await host.captureImage() : captureFrame(host.getVideo())?.dataUrl) ?? undefined;
     const body = {
       request: args.request, level: args.learner_level, stateSummary: store.current.order.length ? describeState(store.current, 30) : undefined,
       visionNote: store.lastVision && Date.now() - store.lastVision.at < 120000 ? store.lastVision.text.slice(0, 1500) : undefined, ...(imageDataUrl ? { imageDataUrl } : {}),
@@ -186,7 +191,8 @@ export function createToolRunner(host: ToolHost) {
       case 'set_simulation_parameter': { const r = S.setParameter(a.id as string, a.value as number); return r.applied ? `Parameter ${a.id} is now ${S.current.parameters[a.id as string]?.value}.` : `Unknown parameter. ${describeState(S.current, 5)}`; }
       case 'show_labels': { const r = S.apply([{ op: 'set_labels', ids: a.ids, visible: a.visible }]); return r.applied ? `Labels ${a.visible ? 'shown' : 'hidden'}.` : `Failed: ${r.rejected.map((x) => x.message).join('; ')}`; }
       case 'remove_objects': { const r = S.apply([{ op: 'remove_nodes', ids: a.ids }]); return r.applied ? describeAfter(S, 'Removed.', r) : `Nothing removed: ${r.rejected.map((x) => x.message).join('; ')}`; }
-      case 'set_camera_focus': { const r = S.apply([{ op: 'set_camera', nodeId: a.node_id, target: a.target, zoom: a.zoom }]); return r.applied ? 'View updated.' : `Failed: ${r.rejected.map((x) => x.message).join('; ')}`; }
+      case 'set_camera_focus': {
+        if (host.isSpatial?.()) return 'Spatial AR is on: the model is anchored in the real room and the learner\'s phone is the camera. Ask the learner to walk closer / around it to look at that part (you can highlight it to guide them).'; const r = S.apply([{ op: 'set_camera', nodeId: a.node_id, target: a.target, zoom: a.zoom }]); return r.applied ? 'View updated.' : `Failed: ${r.rejected.map((x) => x.message).join('; ')}`; }
       case 'set_playback': { S.apply([{ op: 'set_playback', speed: a.speed, paused: a.paused }]); return `Playback speed ${S.current.playback.speed}x${S.current.playback.paused ? ', paused' : ''}.`; }
       case 'inspect_scene': return describeState(S.current, 100);
       case 'clear_scene': S.clear(); return 'Scene cleared. The view is empty.';

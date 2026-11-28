@@ -26,3 +26,13 @@ See [AR_ARCHITECTURE.md](AR_ARCHITECTURE.md) and [AR_VALIDATION.md](AR_VALIDATIO
 
 ## Footprint on shared code
 1. `package.json` (+ lockfile): `packages/ar-engine` in workspaces. 2. `apps/server/src/app.ts`: registers `arRoutes`. 3. `apps/web/src/main.tsx` + `components/TopBar.tsx`: lazy `/ar-classroom` route and the entry button. Shared contracts are untouched.
+
+## Spatial AR (world-anchored, 6DoF) — added 2026-11-28
+Cube button → **World tracking (6DoF)** | **Rotation only (3DoF)** | **Screen overlay**.
+
+* **Engine:** 8th Wall Engine binary `@8thwall/engine-binary@1.0.0` (SLAM, on-device, no app key, no network calls). It's served unmodified from `/vendor/8thwall/` by `spatial/vite-plugin-8thwall.ts` and is under the XR Engine License (© Niantic Spatial, Inc.). Use is allowed if the product is not sold with its value deriving substantially from the engine; attribution is shown in the UI and the LICENSE is served alongside.
+* **Architecture:** `spatial/tracking.ts` defines the `TrackingProvider` interface (pose, projection, status, hitTest, recenter, captureFrame). There are two providers: `Xr8WorldProvider` (6DoF) and `OrientationProvider` (gyro, 3DoF, always labelled "rotation only"). `SpatialCanvas` copies the provider pose and intrinsics into the three.js camera every frame and renders in lock-step via R3F `advance()` from the engine's `onRender`. Content lives under a world-space **anchor** (position, yaw, scale) that scene generation and patches never touch. `set_camera_focus` is refused in spatial mode; the learner walks instead.
+* **Camera ownership:** in world mode the engine owns the back camera. Our own `getUserMedia` video is stopped to avoid competing streams. Vision snapshots copy the engine canvas right after the feed is drawn. The microphone and GPT Live WebRTC are untouched.
+* **Units:** responsive scale with the camera origin at 1.4 m, so the floor is at y = 0 and units are ≈ metres. The default model size is about 0.8 m; resize with pinch or −/+.
+* **UX:** tap the 🧊 cube, then *World tracking*, and allow motion + camera. Scan slowly; a ring reticle appears on surfaces (8th Wall hit-test, falling back to the floor plane y = 0). Tap or press *Place visualization*. If no surface is found, the model is anchored in mid-air 1.4 m ahead. Other controls: *Reposition*, *Reset anchor*, *Recalibrate* (`XrController.recenter` + re-place), −/+. A one-finger drag turns the model, and a pinch resizes it.
+* **Not implemented:** marker tracking (MindAR / AR.js / 8th Wall image targets) and a WebXR `immersive-ar` provider (iOS Safari does not expose it; it is detected at runtime only).

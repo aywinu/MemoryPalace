@@ -13,6 +13,8 @@ export interface SimClock { time: number; speed: number; paused: boolean }
 interface Ctx { state: SceneState; clock: SimClock; scope: Scope; registry: Map<string, THREE.Object3D>; children: Map<string | undefined, string[]> }
 const RenderCtx = createContext<Ctx | null>(null);
 const IndexCtx = createContext<{ i: number; n: number }>({ i: 0, n: 1 });
+/** drei <Html> distanceFactor; world-anchored scenes are scaled down, so labels need a proportional factor. */
+export const LabelScaleCtx = createContext(9);
 
 const D2R = Math.PI / 180;
 const ease = (x: number) => { const t = Math.min(Math.max(x, 0), 1); return t * t * (3 - 2 * t); };
@@ -201,7 +203,7 @@ function richText(s: string): ReactNode[] {
 
 function Label({ text, offset, size, color }: { text: string; offset: [number, number, number]; size: number; color?: string | undefined }) {
   return (
-    <Html position={offset} center distanceFactor={9} zIndexRange={[20, 0]} style={{ pointerEvents: 'none' }}>
+    <Html position={offset} center distanceFactor={useContext(LabelScaleCtx)} zIndexRange={[20, 0]} style={{ pointerEvents: 'none' }}>
       <div className="ar-label" style={{ fontSize: `${Math.round(size * 70)}px`, ...(color ? { color: toColor(color).getStyle() } : {}) }}>{richText(text)}</div>
     </Html>
   );

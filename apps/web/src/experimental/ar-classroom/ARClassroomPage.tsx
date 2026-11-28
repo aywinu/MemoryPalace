@@ -1,6 +1,12 @@
 import { Component, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
 import QRCode from 'qrcode';
 import { ARCanvas } from './ARCanvas';
+import { captureFrame } from './camera-capture';
+import { SpatialCanvas, type SpatialControls } from './spatial/SpatialCanvas';
+import { Xr8WorldProvider } from './spatial/xr8-provider';
+import { OrientationProvider } from './spatial/orientation-provider';
+import { requestMotionPermission, type Anchor, type TrackingProvider, type TrackingStatus } from './spatial/tracking';
+import * as THREE from 'three';
 import { ArStore } from './ar-store';
 import { createToolRunner } from './ar-tools';
 import { ArLiveClient, type LiveStatus } from './live-adapter';
@@ -13,7 +19,9 @@ class CanvasGuard extends Component<{ children: ReactNode }, { err: string | nul
   render() { return this.state.err ? <div className="ar-banner ar-glass err">3D view failed: {this.state.err}. Does this browser support WebGL? <button className="ar-chip" onClick={() => this.setState({ err: null })}>Retry</button></div> : this.props.children; }
 }
 
-type Pop = null | 'camera' | 'setup' | 'debug';
+type Pop = null | 'camera' | 'setup' | 'debug' | 'spatial';
+type SpatialMode = 'overlay' | 'world' | 'orientation';
+const DEFAULT_SCALE = 0.1; // world units (≈ m) per scene unit → typical scene ≈ 0.8 m wide
 interface ArInfo { models: Record<string, string>; configured: boolean; lan: string[]; phonePort: number }
 
 const Icon = {
@@ -29,6 +37,7 @@ const Icon = {
   pause: <path d="M8 5v14M16 5v14" />,
   play: <path d="M7 5l12 7-12 7z" />,
   x: <path d="M6 6l12 12M18 6L6 18" />,
+  cube: <path d="M12 3l8 4.5v9L12 21l-8-4.5v-9zM12 12l8-4.5M12 12v9M12 12L4 7.5" />,
 };
 const Svg = ({ d, size = 20 }: { d: keyof typeof Icon; size?: number }) => (
   <svg viewBox="0 0 24 24" width={size} height={size} fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden>{Icon[d]}</svg>
@@ -37,7 +46,16 @@ const Svg = ({ d, size = 20 }: { d: keyof typeof Icon; size?: number }) => (
 export default function ARClassroomPage() {
   const store = useMemo(() => new ArStore(), []);
   const snap = useSyncExternalStore(store.subscribe, store.getSnapshot);
-  const cam = useCamera();
+  const [spatialMode, setSpatialMode] = useState<SpatialMode>('overlay');
+  const cam = useCamera(spatialMode !== 'world');
+  const providerRef = useRef<TrackingProvider | null>(null);
+  const [provider, setProvider] = useState<TrackingProvider | null>(null);
+  const xrCanvasRef = useRef<HTMLCanvasElement | null>(null);
+  const [track, setTrack] = useState<{ status: TrackingStatus; detail?: string | undefined }>({ status: 'off' });
+  const [placing, setPlacing] = useState(true);
+  const [placed, setPlaced] = useState(false);
+  const spatialMode0 = useRef<SpatialMode>('overlay'); spatialMode0.current = spatialMode;
+  const controls = useMemo<SpatialControls>(() => ({ anchor: { current: null as Anchor | null }, userYaw: { current: 0 }, scale: { current: DEFAULT_SCALE }, reticle: { current: null as THREE.Vector3 | null } }), []);
   const mic = useMicDevices();
   const [pop, setPop] = useState<Pop>(null);
   const [live, setLive] = useState<LiveStatus>('idle');
@@ -62,13 +80,15 @@ export default function ARClassroomPage() {
   consentRef.current = consent;
   const runner = useMemo(() => createToolRunner({
     store,
-    getVideo: () => cam.videoRef.current,
+    getVideo: () => (spatialMode0.current === 'world' ? providerRef.current?.getVideo() ?? null : cam.videoRef.current),
+    captureImage: async () => (spatialMode0.current === 'world' ? (await providerRef.current?.captureFrame?.()) ?? null : captureFrame(cam.videoRef.current)?.dataUrl ?? null),
+    isSpatial: () => spatialMode0.current !== 'overlay' && !!controls.anchor.current,
     hasVisionConsent: () => consentRef.current,
     onBackgroundResult: (note) => liveRef.current?.pushCommentary(note),
     onFrameSent: (thumb) => { setFlash(thumb); setTimeout(() => setFlash(null), 5000); },
-  }), [store, cam.videoRef]);
+  }), [store, cam.videoRef, controls]);
 
-  useEffect(() => { (window as unknown as { __ar: unknown }).__ar = { store, runner, cam, get client() { return liveRef.current; } }; }, [store, runner, cam]);
+  useEffect(() => { (window as unknown as { __ar: unknown }).__ar = { store, runner, cam, get client() { return liveRef.current; }, get provider() { return providerRef.current; }, controls }; }, [store, runner, cam, controls]);
   useEffect(() => { fetch('/api/ar/info').then((r) => r.json()).then(setInfo).catch(() => undefined); }, []);
   useEffect(() => {
     if (!info?.lan?.length) return;
@@ -126,6 +146,59 @@ export default function ARClassroomPage() {
     else liveRef.current?.pushContext(`The learner pressed Inspect. Camera shows: ${r.text}`.slice(0, 1700));
   };
 
+  /* ── spatial AR ─────────────────────────────────────────────────── */
+  const debugAnyDevice = new URLSearchParams(window.location.search).has('xr8any');
+  const enterSpatial = async (mode: SpatialMode) => {
+    setPop(null);
+    if (mode === spatialMode) return;
+    // Motion permission must be requested inside the tap (iOS).
+    if (mode !== 'overlay') {
+      const perm = await requestMotionPermission();
+      if (perm === 'denied') { store.setNotice('Motion & orientation access was denied. Allow it (Safari › Settings for this website) to enable spatial AR.'); return; }
+    }
+    providerRef.current?.stop(); providerRef.current = null; setProvider(null);
+    controls.anchor.current = null; controls.userYaw.current = 0; setPlaced(false); setPlacing(true);
+    setTrack({ status: mode === 'overlay' ? 'off' : 'starting' });
+    setSpatialMode(mode);
+    liveRef.current?.pushContext(mode === 'overlay' ? 'Spatial AR is off: the model floats on screen.' : 'The learner turned on spatial AR; the model will be anchored in their room once placed.');
+  };
+  useEffect(() => {
+    if (spatialMode === 'overlay') return;
+    const p: TrackingProvider = spatialMode === 'world' ? new Xr8WorldProvider({ allowAnyDevice: debugAnyDevice }) : new OrientationProvider();
+    providerRef.current = p; setProvider(p);
+    let cancelled = false;
+    const t = setTimeout(() => {
+      p.start({ canvas: xrCanvasRef.current, onStatus: (status, detail) => { if (!cancelled) setTrack({ status, detail }); } })
+        .then(() => store.log(`tracking started: ${p.label}`))
+        .catch((e: Error) => { if (!cancelled) { setTrack({ status: 'failed', detail: e.message }); store.log(`tracking failed: ${e.message}`); } });
+    }, 0);
+    return () => { cancelled = true; clearTimeout(t); p.stop(); if (providerRef.current === p) providerRef.current = null; };
+  }, [spatialMode, store, debugAnyDevice]);
+
+  const placeHere = () => {
+    const p = providerRef.current; if (!p) return;
+    if (p.pose.status === 'starting' || p.pose.status === 'failed' || p.pose.status === 'off') { store.setNotice('Tracking is not ready yet: move the phone slowly over a textured surface.'); return; }
+    const camPos = p.pose.position;
+    let hit = controls.reticle.current?.clone() ?? null;
+    if (!hit) {
+      // No surface found: anchor it in mid-air 1.4 m ahead (still fixed in the world, just not on a surface).
+      const fwd = new THREE.Vector3(0, 0, -1).applyQuaternion(p.pose.quaternion); fwd.y = 0;
+      if (fwd.lengthSq() < 1e-6) fwd.set(0, 0, -1);
+      hit = camPos.clone().addScaledVector(fwd.normalize(), 1.4); hit.y = camPos.y - 0.6;
+      store.setNotice('No surface detected — placed in mid-air 1.4 m ahead. It stays at that spot in the room.');
+    }
+    controls.anchor.current = { position: hit, yaw: Math.atan2(camPos.x - hit.x, camPos.z - hit.z), scale: controls.scale.current, placedAt: Date.now() };
+    controls.userYaw.current = 0;
+    setPlaced(true); setPlacing(false);
+    store.log(`anchor placed at (${hit.x.toFixed(2)}, ${hit.y.toFixed(2)}, ${hit.z.toFixed(2)})`);
+    liveRef.current?.pushContext('The learner placed the visualization in their room and can now walk around it.');
+  };
+  const onSpatialTap = () => { if (placing) placeHere(); };
+  const repositon = () => { setPlacing(true); };
+  const resetAnchor = () => { controls.anchor.current = null; controls.userYaw.current = 0; controls.scale.current = DEFAULT_SCALE; setPlaced(false); setPlacing(true); };
+  const recalibrate = () => { providerRef.current?.recenter(); resetAnchor(); };
+  const resize = (k: number) => { controls.scale.current = THREE.MathUtils.clamp(controls.scale.current * k, 0.01, 1.5); };
+
   const toggleFullscreen = () => { if (document.fullscreenElement) void document.exitFullscreen(); else void document.documentElement.requestFullscreen?.().catch(() => undefined); };
   const canFullscreen = typeof document.documentElement.requestFullscreen === 'function';
 
@@ -145,9 +218,15 @@ export default function ARClassroomPage() {
 
   return (
     <div className="ar-root">
-      <video ref={cam.videoRef} className={`ar-video${cam.facing === 'user' ? ' mirror' : ''}`} autoPlay muted playsInline />
-      {cam.status !== 'active' && <div className="ar-backdrop" />}
-      <CanvasGuard><ARCanvas state={s} clock={store.clock} onFps={setFps} /></CanvasGuard>
+      {spatialMode === 'world'
+        ? <canvas ref={xrCanvasRef} className="ar-xr8-canvas" />
+        : <video ref={cam.videoRef} className={`ar-video${cam.facing === 'user' ? ' mirror' : ''}`} autoPlay muted playsInline />}
+      {spatialMode !== 'world' && cam.status !== 'active' && <div className="ar-backdrop" />}
+      <CanvasGuard>
+        {spatialMode === 'overlay' || !provider
+          ? (spatialMode === 'overlay' ? <ARCanvas state={s} clock={store.clock} onFps={setFps} /> : null)
+          : <SpatialCanvas provider={provider} state={s} clock={store.clock} controls={controls} placing={placing} onTap={onSpatialTap} onFps={setFps} worldPlaneY={spatialMode === 'world' ? 0 : null} />}
+      </CanvasGuard>
 
       {/* top bar */}
       <header className="ar-top">
@@ -155,9 +234,10 @@ export default function ARClassroomPage() {
         <div className="ar-title ar-glass"><b>Live AR Classroom</b><i className={`ar-dot ${live}`} />{connLabel}</div>
         <div className="ar-spacer" />
         <button className={`ar-glass ar-icon${consent ? ' on' : ''}`} onClick={() => { const v = !consent; setConsent(v); localStorage.setItem('ar.vision.consent', v ? '1' : '0'); }} aria-pressed={consent} title={consent ? 'AI may look at single camera frames you request (click to revoke)' : 'Allow AI to analyse single camera frames'}><Svg d="eye" /></button>
-        <button className="ar-glass ar-icon" onClick={() => void inspectNow()} disabled={visionBusy || cam.status !== 'active'} title="Inspect: send ONE frame to the AI now"><Svg d="camera" /></button>
+        <button className="ar-glass ar-icon" onClick={() => void inspectNow()} disabled={visionBusy || (spatialMode === 'world' ? (track.status === 'off' || track.status === 'failed') : cam.status !== 'active')} title="Inspect: send ONE frame to the AI now"><Svg d="camera" /></button>
         <button className="ar-glass ar-icon" onClick={() => { store.clear(); liveRef.current?.pushContext('The learner cleared the scene. It is empty now.'); }} disabled={!hasScene} title="Clear scene"><Svg d="trash" /></button>
         <button className="ar-glass ar-icon" onClick={() => setPop(pop === 'camera' ? null : 'camera')} title="Camera & microphone"><Svg d="flip" /></button>
+        <button className={`ar-glass ar-icon${spatialMode !== 'overlay' ? ' on' : ''}`} onClick={() => setPop(pop === 'spatial' ? null : 'spatial')} title="Spatial AR: anchor the model in your room"><Svg d="cube" /></button>
         <button className="ar-glass ar-icon" onClick={() => setPop(pop === 'setup' ? null : 'setup')} title="Use your iPhone"><Svg d="phone" /></button>
         {canFullscreen && <button className="ar-glass ar-icon" onClick={toggleFullscreen} aria-pressed={fullscreen} title="Fullscreen"><Svg d="full" /></button>}
       </header>
@@ -187,7 +267,7 @@ export default function ARClassroomPage() {
       )}
 
       {/* empty-state hint */}
-      {!hasScene && !snap.activity.match(/generating/) && cam.status === 'active' && live === 'connected' && !user && !asst && (
+      {!hasScene && spatialMode === 'overlay' && !snap.activity.match(/generating/) && cam.status === 'active' && live === 'connected' && !user && !asst && (
         <div className="ar-hint">Ask about anything you’d like to <em>see</em> — “show me how…”, “what’s inside…”, “let me change…”</div>
       )}
 
@@ -196,6 +276,44 @@ export default function ARClassroomPage() {
       {liveErr && <div className="ar-banner ar-glass err"><b>GPT Live:</b> {liveErr}<button className="ar-x" onClick={() => setLiveErr(null)}><Svg d="x" size={14} /></button></div>}
       {snap.notice && <div className="ar-banner ar-glass"><span>{snap.notice}</span><button className="ar-x" onClick={() => store.setNotice(null)}><Svg d="x" size={14} /></button></div>}
       {flash && <div className="ar-frame-sent ar-glass"><img src={flash} alt="Frame sent for AI analysis" /><span><b>Frame sent to AI</b><br />Only this single image; not stored.</span></div>}
+
+      {/* spatial AR status + controls */}
+      {spatialMode !== 'overlay' && (
+        <div className="ar-spatial-bar">
+          <div className={`ar-track ar-glass ${track.status}`}>
+            <i />
+            <span>{
+              spatialMode === 'world'
+                ? (track.status === 'normal' ? 'World tracking · 6DoF' : track.status === 'limited' ? 'Tracking limited' : track.status === 'failed' ? 'World tracking unavailable' : track.status === 'initializing' ? 'Scanning room…' : 'Starting world tracking…')
+                : (track.status === 'failed' ? 'Motion sensors unavailable' : 'Rotation only · 3DoF (no walking parallax)')
+            }</span>
+          </div>
+          {(track.detail && track.status !== 'normal') && <div className="ar-track-detail">{track.detail}</div>}
+          {track.status === 'failed' && spatialMode === 'world' && <div className="ar-row"><button className="ar-chip" onClick={() => void enterSpatial('orientation')}>Use rotation-only</button><button className="ar-chip" onClick={() => void enterSpatial('overlay')}>Screen overlay</button></div>}
+          {track.status !== 'failed' && (
+            <div className="ar-spatial-controls">
+              {placing
+                ? <button className="ar-chip primary" onClick={placeHere}>{placed ? 'Place here' : 'Place visualization'}</button>
+                : <button className="ar-chip" onClick={repositon}>Reposition</button>}
+              <button className="ar-chip" onClick={() => resize(1 / 1.25)} aria-label="Smaller">−</button>
+              <button className="ar-chip" onClick={() => resize(1.25)} aria-label="Bigger">+</button>
+              <button className="ar-chip" onClick={resetAnchor}>Reset anchor</button>
+              <button className="ar-chip" onClick={recalibrate}>Recalibrate</button>
+            </div>
+          )}
+          {placing && track.status !== 'failed' && <div className="ar-track-detail">{spatialMode === 'world' ? (s.order.length ? 'Aim the ring at the floor or a table, then tap.' : 'Aim the ring at a surface and tap to set where visualizations will appear.') : 'Tap to place it in front of you.'}</div>}
+          {spatialMode === 'world' && <a className="ar-attrib" href="/vendor/8thwall/LICENSE" target="_blank" rel="noreferrer">World tracking: 8th Wall Engine · © 2026 Niantic Spatial, Inc. · XR Engine License · no warranty</a>}
+        </div>
+      )}
+      {pop === 'spatial' && (
+        <section className="ar-pop ar-glass">
+          <h3>Spatial AR</h3>
+          <button className={`ar-chip block${spatialMode === 'world' ? ' sel' : ''}`} onClick={() => void enterSpatial('world')}><b>World tracking (6DoF)</b><span>Markerless SLAM on your phone. Walk around the model; it stays where you place it.</span></button>
+          <button className={`ar-chip block${spatialMode === 'orientation' ? ' sel' : ''}`} onClick={() => void enterSpatial('orientation')}><b>Rotation only (3DoF)</b><span>Gyroscope fallback. Turning works; walking around does not.</span></button>
+          <button className={`ar-chip block${spatialMode === 'overlay' ? ' sel' : ''}`} onClick={() => void enterSpatial('overlay')}><b>Screen overlay</b><span>Original mode: the model floats on screen, not in the room.</span></button>
+          <p className="ar-note">World tracking needs a phone (iPhone Safari / Android Chrome), HTTPS and motion permission. Tracking runs on the device; nothing about your room is sent to OpenAI.</p>
+        </section>
+      )}
 
       {/* captions + mic */}
       <footer className="ar-bottom">
