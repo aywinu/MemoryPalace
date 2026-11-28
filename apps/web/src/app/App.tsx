@@ -9,6 +9,7 @@ import { TopBar } from '../components/TopBar';
 import { LocationPanel } from '../components/LocationPanel';
 import { AgentDock } from '../components/AgentDock';
 import { RoomToolbar } from '../components/RoomToolbar';
+import { RotateHint } from '../components/RotateHint';
 import { ErrorBoundary, ErrorScreen, LoadingScreen } from '../components/StatusScreens';
 import type { Runtime } from '../integrations/runtime';
 
@@ -57,6 +58,7 @@ function Shell({ runtime }: { runtime: Runtime }) {
       <LocationPanel state={state} store={store} open={panelOpen} onToggle={() => setPanelOpen((v) => !v)} />
       {inRoom && <RoomToolbar orientation={orientation} />}
       <AgentDock agent={agent} voice={voice} state={state} />
+      <RotateHint />
     </div>
   );
 }
