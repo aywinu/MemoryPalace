@@ -15,6 +15,24 @@ export default defineConfig(({ mode }) => {
   return {
     envDir: ENV_DIR,
     plugins,
+    resolve: {
+      // One copy of each: duplicated React/Three break hooks and R3F ("Invalid hook call", "Multiple instances of Three.js").
+      dedupe: ['react', 'react-dom', 'three', '@react-three/fiber', '@react-three/drei', 'postprocessing'],
+    },
+    optimizeDeps: {
+      // Pre-bundle heavy 3D deps up front so Vite never re-optimizes (and full-reloads) mid-session.
+      include: [
+        'three',
+        '@react-three/fiber',
+        '@react-three/drei',
+        '@react-three/postprocessing',
+        '@react-three/rapier',
+        'postprocessing',
+        'n8ao',
+        'maath',
+        'zod',
+      ],
+    },
     server: {
       host: true, // listen on the LAN so phones can connect
       port: 5173,

@@ -27,6 +27,7 @@ export class MockVoiceAgent implements VoiceAgentAdapter {
   private currentStatus: VoiceAgentStatus = 'idle';
   private runToken = 0;
   private speaking = false;
+  private pendingDeletion: { name: string; args: Record<string, unknown> } | undefined;
 
   constructor(private readonly options: MockVoiceAgentOptions) {}
 
@@ -69,7 +70,12 @@ export class MockVoiceAgent implements VoiceAgentAdapter {
     const userItem = `mock-user-${(mockCallCounter += 1)}`;
     this.emitter.emit({ type: 'transcript', role: 'user', itemId: userItem, delta: trimmed, final: true });
 
-    const steps = planMockResponse(trimmed, this.options.getContext());
+    const confirmation = this.pendingDeletion;
+    const agrees = /^(yes|confirm|yes delete it|yes please|si|confirmo)[.! ]*$/i.test(trimmed);
+    const cancels = /^(no|cancel|keep it)[.! ]*$/i.test(trimmed);
+    const steps = confirmation && agrees ? [{ tool: { name: confirmation.name, args: { ...confirmation.args, confirm: true } } }, { say: 'Deleted.' }]
+      : confirmation && cancels ? [{ say: 'Kept it.' }] : planMockResponse(trimmed, this.options.getContext());
+    this.pendingDeletion = undefined;
     const pacing = this.options.pacing ?? 1;
     const sleep = this.options.sleep ?? ((ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms)));
 
@@ -91,13 +97,15 @@ export class MockVoiceAgent implements VoiceAgentAdapter {
           });
           this.emitter.emit({ type: 'tool', outcome });
           if (!outcome.ok) {
-            const error = (outcome.result as { error?: { message?: string; candidates?: string[] } }).error;
+            const error = (outcome.result as { error?: { code?: string; message?: string; candidates?: string[] } }).error;
+            const confirming = error?.code === 'CONFIRMATION_REQUIRED';
+            if (confirming) this.pendingDeletion = step.tool;
             const candidates = error?.candidates?.length ? ` Did you mean: ${error.candidates.join(', ')}?` : '';
             this.emitter.emit({
               type: 'transcript',
               role: 'assistant',
               itemId: `mock-assistant-${(mockCallCounter += 1)}`,
-              delta: `Hmm, that didn't work: ${error?.message ?? 'unknown error'}.${candidates}`,
+              delta: confirming ? `${error?.message?.split('Ask the learner')[0]} Say yes to confirm or no to keep it.` : `Hmm, that didn't work: ${error?.message ?? 'unknown error'}.${candidates}`,
               final: true,
             });
             return;

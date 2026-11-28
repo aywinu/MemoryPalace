@@ -1,3 +1,5 @@
+import { PalaceAppearanceSchema, PalaceDecorationSchema, type PalaceAppearance } from './world-building-schema';
+import { Vec3Schema } from './types';
 import { z } from 'zod';
 import { IdSchema, IsoDateSchema } from './types';
 import { RoomStateSchema, type RoomState } from './room-schema';
@@ -22,6 +24,9 @@ export const PalaceStateSchema = z.object({
   theme: ThemeIdSchema,
   /** Slot on the world map. Islands are laid out deterministically from it. */
   islandIndex: z.number().int().min(0).max(63),
+  appearance: PalaceAppearanceSchema.optional(),
+  positionOffset: Vec3Schema.optional(),
+  decorations: z.array(PalaceDecorationSchema).max(40).refine(items=>items.reduce((n,i)=>n+i.count,0)<=40, 'At most 40 decorations').optional(),
   rooms: z.array(RoomStateSchema).max(64),
   createdAt: IsoDateSchema,
   updatedAt: IsoDateSchema,
@@ -48,6 +53,7 @@ export interface BuildingModule {
 }
 
 export interface BuildingConfig {
+  appearance?: PalaceAppearance;
   theme: ThemeId;
   floors: number;
   wings: number;
@@ -71,7 +77,7 @@ const ROOF_BY_THEME: Record<ThemeId, BuildingConfig['roofStyle']> = {
   generic: 'gable',
 };
 
-export function deriveBuildingConfig(palace: Pick<PalaceState, 'theme' | 'rooms'>): BuildingConfig {
+export function deriveBuildingConfig(palace: Pick<PalaceState, 'theme' | 'rooms' | 'appearance'>): BuildingConfig {
   const total = palace.rooms.length;
   const completed = palace.rooms.filter((room: RoomState) => room.status === 'completed').length;
 
@@ -100,6 +106,7 @@ export function deriveBuildingConfig(palace: Pick<PalaceState, 'theme' | 'rooms'
   const growthLevel = Math.min(10, total + completed);
 
   return {
+    ...(palace.appearance ? { appearance: palace.appearance } : {}),
     theme: palace.theme,
     floors,
     wings,

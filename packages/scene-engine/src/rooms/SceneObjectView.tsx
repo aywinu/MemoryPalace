@@ -1,11 +1,15 @@
+import { TextSprite } from '../labels/TextSprite';
 import { memo, useEffect, useRef } from 'react';
 import { useFrame } from '@react-three/fiber';
-import { Html } from '@react-three/drei';
+
 import * as THREE from 'three';
 import type { SceneObject } from '@memory-palace/shared';
 import { AssetMesh } from '../primitives/AssetMesh';
 import { getAsset } from '../registry/asset-registry';
-import { damp, easeOutBack } from '../animations/easing';
+import { damp } from '../animations/easing';
+import { bounceOffset, elapsedSinceMount, spawnScale } from '../animations/timing';
+import type { ModelMotion } from '../models/Model';
+import { turnToward } from '../models/normalization';
 
 /**
  * Renders one SceneObject and plays its animation. The snapshot holds the
@@ -19,12 +23,15 @@ import { damp, easeOutBack } from '../animations/easing';
 const ring = new THREE.TorusGeometry(0.42, 0.03, 6, 24);
 const GRAVITY = 9.8;
 
-export const SceneObjectView = memo(function SceneObjectView({ object, gravity }: { object: SceneObject; gravity: boolean }) {
+export const SceneObjectView = memo(function SceneObjectView({ object, gravity, initialSpawn, low = false }: { object: SceneObject; gravity: boolean; low?: boolean; initialSpawn?: { mountedAt: number; elapsed: number } | undefined }) {
   const outer = useRef<THREE.Group>(null);
   const inner = useRef<THREE.Group>(null);
   const ringRef = useRef<THREE.Mesh>(null);
-  const anim = useRef({ startedAt: -1, velocity: 0, offsetY: 0, landed: false, spawnStart: -1 });
+  const anim = useRef({ startedAt: -1, velocity: 0, offsetY: 0, landed: false, mountedAt: initialSpawn?.mountedAt ?? performance.now(), spawnElapsed: initialSpawn?.elapsed ?? 0 });
   const asset = getAsset(object.assetId);
+  const initialPosition = useRef<[number, number, number]>([object.position.x, object.position.y, object.position.z]);
+  const initialRotation = useRef<[number, number, number]>([0, object.rotationY, 0]);
+  const motion = useRef<ModelMotion>({ clip: object.assetId === 'robot' ? 'Idle' : 'idle' });
 
   // Restart the animation whenever the command layer bumps the nonce or changes the id.
   useEffect(() => {
@@ -41,28 +48,33 @@ export const SceneObjectView = memo(function SceneObjectView({ object, gravity }
     const now = clock.elapsedTime;
     const a = anim.current;
     if (a.startedAt < 0) a.startedAt = now;
-    if (a.spawnStart < 0) a.spawnStart = now;
+    a.spawnElapsed = elapsedSinceMount(a.spawnElapsed, dt, a.mountedAt, performance.now());
     const t = now - a.startedAt;
 
     // Smooth movement toward the logical position (MOVE_OBJECT).
+    const dx = object.position.x - g.position.x;
+    const dz = object.position.z - g.position.z;
+    const moving = Math.hypot(dx, dz) > 0.025;
+    const isCharacter = object.assetId === 'character' || object.assetId === 'robot';
+    motion.current.clip = object.assetId === 'robot' ? (moving ? 'Walking' : 'Idle') : (moving ? 'walk' : 'idle');
     const k = damp(4, dt);
     g.position.x += (object.position.x - g.position.x) * k;
     g.position.z += (object.position.z - g.position.z) * k;
     g.position.y += (object.position.y - g.position.y) * k;
-    g.rotation.y += (object.rotationY - g.rotation.y) * k;
+    g.rotation.y = turnToward(g.rotation.y, isCharacter && moving ? Math.atan2(dx, dz) : object.rotationY, dt);
 
-    // Spawn: staggered pop-in by order in group.
-    // Stagger capped at 0.5 s so big groups never look "missing".
-    const spawnDelay = Math.min(0.5, (object.orderInGroup ?? 0) * 0.04);
-    const spawnT = (now - a.spawnStart - spawnDelay) / 0.45;
-    let scale = object.scale * (spawnT <= 0 ? 0.0001 : spawnT >= 1 ? 1 : easeOutBack(spawnT));
+    g.rotation.x = (object.rotationDeg?.x ?? 0) * Math.PI / 180;
+    g.rotation.z = (object.rotationDeg?.z ?? 0) * Math.PI / 180;
+
+    // Independent of the global clock and animation nonce; never discard the first dt.
+    let scale = object.scale * spawnScale(a.spawnElapsed, object.orderInGroup);
     let offsetX = 0;
     let offsetY = 0;
 
     const active = object.animationLoop || t < 1.6;
     switch (object.animation) {
       case 'bounce':
-        if (active) offsetY = Math.abs(Math.sin(t * 7 + (object.orderInGroup ?? 0) * 0.5)) * 0.35 * (object.animationLoop ? 1 : Math.max(0, 1 - t / 1.6));
+        offsetY = bounceOffset(t, object.orderInGroup, object.animationLoop);
         break;
       case 'spin':
         if (active) i.rotation.y += dt * 5;
@@ -113,17 +125,15 @@ export const SceneObjectView = memo(function SceneObjectView({ object, gravity }
   });
 
   return (
-    <group ref={outer} position={[object.position.x, object.position.y, object.position.z]} rotation={[0, object.rotationY, 0]}>
-      <group ref={inner} scale={0.0001}>
-        <AssetMesh assetId={object.assetId} color={object.color} highlighted={object.highlighted} highlightColor={object.highlightColor} />
+    <group ref={outer} position={initialPosition.current} rotation={initialRotation.current}>
+      <group name={`object:${object.id}`} ref={inner} scale={0.0001}>
+        <AssetMesh assetId={object.assetId} color={object.color} highlighted={object.highlighted} highlightColor={object.highlightColor} motion={motion} low={low} />
       </group>
       <mesh ref={ringRef} geometry={ring} rotation={[-Math.PI / 2, 0, 0]} position={[0, 0.02, 0]} visible={false}>
         <meshBasicMaterial color={object.highlightColor ?? '#ffe066'} />
       </mesh>
       {object.label && (
-        <Html position={[0, asset.height * object.scale + 0.35, 0]} center zIndexRange={[15, 0]} wrapperClass="mp-html">
-          <span className="mp-object-label">{object.label}</span>
-        </Html>
+        <TextSprite text={object.label} position={[0, asset.height * object.scale + 0.35, 0]} height={0.2} />
       )}
     </group>
   );

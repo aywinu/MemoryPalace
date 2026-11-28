@@ -1,3 +1,6 @@
+import { reduceRelational } from './relational-reducer';
+import { reduceCreative } from './creative-reducer';
+import { withBounds, resolvePlacement, facingYaw } from '../primitives/placement';
 import {
   SceneCommandSchema,
   formatZodError,
@@ -36,7 +39,8 @@ function rejected(scene: SceneSnapshot, command: { commandId?: string; action?: 
 }
 
 function applied(previous: SceneSnapshot, next: Omit<SceneSnapshot, 'revision'>, command: SceneCommand, affectedIds: string[]): ReduceOutcome {
-  const scene = { ...next, revision: previous.revision + 1 };
+  if (next.objects.length > 300 || next.labels.length > 40) return rejected(previous, command, 'INVALID', 'scene exceeds 300 objects or 40 labels');
+  const scene = { ...next, objects: next.objects.map(withBounds), revision: previous.revision + 1 };
   return { scene, result: { commandId: command.commandId, action: command.action, status: 'applied', affectedIds, revision: scene.revision } };
 }
 
@@ -52,13 +56,17 @@ function updateTargets(scene: SceneSnapshot, ids: string[], update: (object: Sce
   return scene.objects.map((object) => (set.has(object.id) ? update(object) : object));
 }
 
-export function reduceScene(scene: SceneSnapshot, input: unknown): ReduceOutcome {
+function reduceSceneUnchecked(scene: SceneSnapshot, input: unknown): ReduceOutcome {
   const parsed = SceneCommandSchema.safeParse(input);
   if (!parsed.success) {
     const raw = (input ?? {}) as { commandId?: string; action?: string };
     return rejected(scene, raw, 'INVALID', formatZodError(parsed.error));
   }
   const command = parsed.data;
+  const relational = reduceRelational(scene, command);
+  if (relational) return relational;
+  const creative = reduceCreative(scene, command);
+  if (creative) return creative;
 
   switch (command.action) {
     case 'RESET_SCENE': {
@@ -68,6 +76,7 @@ export function reduceScene(scene: SceneSnapshot, input: unknown): ReduceOutcome
 
     case 'SPAWN_OBJECT': {
       const p = command.parameters;
+      if (!p.position) return rejected(scene, command, 'INVALID', 'SPAWN_OBJECT requires a resolved position');
       if (scene.objects.some((object) => object.id === p.objectId)) {
         return rejected(scene, command, 'CONFLICT', `object "${p.objectId}" already exists; use MOVE_OBJECT or TRANSFORM_OBJECT`);
       }
@@ -75,8 +84,10 @@ export function reduceScene(scene: SceneSnapshot, input: unknown): ReduceOutcome
       const object: SceneObject = {
         id: p.objectId,
         assetId: p.assetId,
-        position: p.position,
-        rotationY: 0,
+        position: p.position ?? { x: 0, y: 0, z: 0 },
+        rotationY: (p.rotationDeg?.y ?? (p.facing ? facingYaw(p.facing) : (p.rotationY ?? 0) * 180 / Math.PI)) * Math.PI / 180,
+        ...(p.rotationDeg ? { rotationDeg: p.rotationDeg } : {}),
+        ...(p.physics ? { physics: p.physics } : {}),
         scale: p.scale ?? asset.defaultScale,
         animation: p.animation ?? 'spawn',
         animationLoop: false,
@@ -85,7 +96,13 @@ export function reduceScene(scene: SceneSnapshot, input: unknown): ReduceOutcome
         ...(p.color ? { color: p.color } : {}),
         ...(p.label ? { label: p.label } : {}),
       };
-      return applied(scene, { ...scene, objects: [...scene.objects, object] }, command, [object.id]);
+      const placed = resolvePlacement(object, scene.objects, p);
+      object.position = placed.position;
+      object.scale = placed.scale;
+      const out = applied(scene, { ...scene, objects: [...scene.objects, object] }, command, [object.id]);
+      out.result.resolvedPosition = placed.position;
+      if (placed.warnings.length) out.result.warnings = placed.warnings;
+      return out;
     }
 
     case 'REMOVE_OBJECT': {
@@ -94,7 +111,7 @@ export function reduceScene(scene: SceneSnapshot, input: unknown): ReduceOutcome
       const set = new Set(ids);
       return applied(
         scene,
-        { ...scene, objects: scene.objects.filter((object) => !set.has(object.id)), labels: scene.labels.filter((label) => !label.targetId || !set.has(label.targetId)) },
+        { ...scene, objects: scene.objects.filter((object) => !set.has(object.id)), labels: scene.labels.filter((label) => !label.targetId || !set.has(label.targetId.split('/')[0]!)), constraints: scene.constraints?.filter(c => !set.has(c.a) && !set.has(c.b)) },
         command,
         ids,
       );
@@ -103,15 +120,22 @@ export function reduceScene(scene: SceneSnapshot, input: unknown): ReduceOutcome
     case 'MOVE_OBJECT': {
       const ids = resolveTargets(scene, command.parameters.targetId);
       if (!ids.length) return rejected(scene, command, 'NOT_FOUND', `no object or group "${command.parameters.targetId}"`);
-      const to = command.parameters.to;
+      const p = command.parameters;
+      if (!p.to && !p.position && !p.placement) return rejected(scene, command, 'INVALID', 'MOVE_OBJECT needs to, position or placement');
       // Moving a group translates every member by the same delta (relative to its first member).
       const anchor = scene.objects.find((object) => object.id === ids[0])!;
+      const placed = resolvePlacement(anchor, scene.objects.filter(o => !ids.includes(o.id)), { ...p, position: p.position ?? p.to });
+      const to = placed.position;
       const delta = { x: to.x - anchor.position.x, y: to.y - anchor.position.y, z: to.z - anchor.position.z };
       const objects = updateTargets(scene, ids, (object) => ({
         ...object,
+        ...(object.id === anchor.id ? { scale: placed.scale } : {}),
         position: { x: object.position.x + delta.x, y: object.position.y + delta.y, z: object.position.z + delta.z },
       }));
-      return applied(scene, { ...scene, objects }, command, ids);
+      const out = applied(scene, { ...scene, objects }, command, ids);
+      out.result.resolvedPosition = to;
+      if (placed.warnings.length) out.result.warnings = placed.warnings;
+      return out;
     }
 
     case 'TRANSFORM_OBJECT': {
@@ -121,7 +145,8 @@ export function reduceScene(scene: SceneSnapshot, input: unknown): ReduceOutcome
       const objects = updateTargets(scene, ids, (object) => ({
         ...object,
         ...(p.scale !== undefined ? { scale: p.scale } : {}),
-        ...(p.rotationY !== undefined ? { rotationY: p.rotationY } : {}),
+        ...(p.rotationY !== undefined ? { rotationY: p.rotationY, rotationDeg: { x: 0, y: p.rotationY * 180 / Math.PI, z: 0 } } : {}),
+        ...(p.rotationDeg ? { rotationDeg: p.rotationDeg, rotationY: p.rotationDeg.y * Math.PI / 180 } : p.facing ? { rotationDeg: { x: 0, y: facingYaw(p.facing), z: 0 }, rotationY: facingYaw(p.facing) * Math.PI / 180 } : {}),
         ...(p.color ? { color: p.color } : {}),
         ...(p.label !== undefined ? { label: p.label } : {}),
       }));
@@ -234,7 +259,7 @@ export function reduceScene(scene: SceneSnapshot, input: unknown): ReduceOutcome
         if (!objects.length) return rejected(scene, command, 'NOT_FOUND', `no object or group "${p.targetId}"`);
         target = {
           x: objects.reduce((sum, object) => sum + object.position.x, 0) / objects.length,
-          y: objects.reduce((sum, object) => sum + object.position.y, 0) / objects.length,
+          y: objects.reduce((sum, object) => sum + (object.bounds ? (object.bounds.min.y + object.bounds.max.y) / 2 : object.position.y), 0) / objects.length,
           z: objects.reduce((sum, object) => sum + object.position.z, 0) / objects.length,
         };
       }
@@ -243,7 +268,15 @@ export function reduceScene(scene: SceneSnapshot, input: unknown): ReduceOutcome
     }
 
     case 'SET_ENVIRONMENT': {
-      return applied(scene, { ...scene, environment: { ...scene.environment, gravity: command.parameters.gravity } }, command, []);
+      return applied(scene, { ...scene, environment: { ...scene.environment, gravity: command.parameters.gravity, ...(scene.environment.physics ? { physics: { ...scene.environment.physics, gravity: command.parameters.gravity ? { x: 0, y: -9.81, z: 0 } : { x: 0, y: 0, z: 0 } } } : {}) } }, command, []);
     }
+    default:
+      return rejected(scene, command, 'INVALID', `command "${command.action}" is not supported by this renderer`);
   }
+}
+
+/** Transaction boundary: malformed geometry/limits never mutate the original snapshot. */
+export function reduceScene(scene: SceneSnapshot, input: unknown): ReduceOutcome {
+  try { return reduceSceneUnchecked(scene, input); }
+  catch (error) { return rejected(scene, (input ?? {}) as SceneCommand, 'INVALID', error instanceof Error ? error.message : String(error)); }
 }

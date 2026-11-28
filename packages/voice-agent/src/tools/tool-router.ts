@@ -1,3 +1,4 @@
+import { normalizeToolArgs } from './normalize-args';
 import {
   NavigationCommandSchema,
   SceneCommandSchema,
@@ -36,9 +37,23 @@ export async function handleToolCall(router: AgentToolRouter, call: ToolCall): P
   if (!tool) {
     return outcome(call, 'unknown', false, args, { ok: false, error: { code: 'UNSUPPORTED', message: `unknown tool "${call.name}"` } });
   }
+  // Accept natural formats (kebab-case ids, named colours, [x,y,z] vectors, "cube"→box…) before strict validation.
+  args = normalizeToolArgs(call.name, args);
 
   try {
     if (tool.kind === 'query') {
+      const parsed = tool.argsSchema.safeParse(args);
+      if (!parsed.success) return outcome(call, 'query', false, args, { ok: false, error: { code: 'INVALID', message: formatZodError(parsed.error) } });
+      if (call.name === 'camera') {
+        if (!router.camera) return outcome(call, 'query', false, args, { ok: false, error: { code: 'UNSUPPORTED', message: 'Camera control is unavailable in this host' } });
+        const result = await router.camera({ ...(parsed.data as import('@memory-palace/shared').CameraRequest), id: sanitizeCommandId(call.callId) });
+        return outcome(call, 'query', result.ok, args, result);
+      }
+      if (call.name === 'search_models') {
+        if (!router.searchModels) return outcome(call, 'query', false, args, { ok: false, error: { code: 'UNSUPPORTED', message: 'Model search is unavailable in this host' } });
+        const input = parsed.data as { query: string; limit?: number };
+        return outcome(call, 'query', true, args, { ok: true, models: await router.searchModels(input.query, input.limit) });
+      }
       return outcome(call, 'query', true, args, { ok: true, scene: router.describeScene() });
     }
 
