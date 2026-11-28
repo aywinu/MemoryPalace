@@ -97,7 +97,7 @@ Existing order matters:
 
 Do not load a room's saved snapshot on every world update; that would overwrite the lesson in progress during a rename/status change. The existing room-id guard protects against this, but also limits context pushes: world↔palace and palace↔palace transitions outside rooms, creation without entry, and same-room renames do not push context. `buildContextSnapshot` still runs at connect, and tool results carry changes.
 
-**P1 context task:** edit `integrations/runtime.ts`, coordinate `buildContextSnapshot`/`pushContext` with Andrés. Separate “which room snapshot should load?” from “which world/location metadata should inform the agent?”. Use `WorldOverview`, `LocationDescription`, `SceneSummary`, and `VoiceAgentAdapter`; compare/deduplicate concise context and respect the documented token bound. Do not push on every render/frame. Test selecting a palace by tap during live conversation, creating a room without entry, renaming, and a question about current location. Done: correct context after relevant changes, no scene reload loop or flood. Samuel can remain on the existing Canvas props.
+**P1 context task (implemented in `integrations/context-sync.ts`, untested with a real Live session):** pushes the full snapshot, debounced 250 ms, only when the world/location part of the context changes — never on scene-only edits. Remaining: verify live with the three scenarios below. Original brief:  edit `integrations/runtime.ts`, coordinate `buildContextSnapshot`/`pushContext` with Andrés. Separate “which room snapshot should load?” from “which world/location metadata should inform the agent?”. Use `WorldOverview`, `LocationDescription`, `SceneSummary`, and `VoiceAgentAdapter`; compare/deduplicate concise context and respect the documented token bound. Do not push on every render/frame. Test selecting a palace by tap during live conversation, creating a room without entry, renaming, and a question about current location. Done: correct context after relevant changes, no scene reload loop or flood. Samuel can remain on the existing Canvas props.
 
 **Interruption task:** inspect controller events and adapter events together. Cancellation drops pending visual timers, not already-applied objects or future stale delegated calls. Work with Andrés on task generations if needed and Samuel on event semantics. Test leaving a room with delayed commands, interrupting before apples, and interrupting after equation; the old scene must not overwrite a new room. Node fake timers prove queue behavior; real audio timing still needs a Live test.
 
@@ -171,7 +171,11 @@ Current `LocalStoragePalaceRepository` uses `memory-palace:world:v1`. Loading pa
 
 **Scene autosave (implemented, device-untested):** while in a room, scene changes are copied into that room's `RoomState.scene` 1.5 s after the last change (`AppStore.autosaveScene`, wired in `runtime.ts`) and on `pagehide`. Leaving a room and `SAVE_ROOM_PROGRESS` still capture too. Reload returns to world view; location is not persisted. `pagehide` cannot await anything async, so a future network repository must not rely on it.
 
-### P1 robust autosave and feedback
+### P1 robust autosave and feedback — implemented, remaining work below
+
+Done: debounced per-room autosave, pagehide capture, save-failure state and badge, injected-storage tests (quota failure/recovery, per-room isolation, reload). Not done: real-device reload check, rapid room-change stress test, and an all-three review of `saveWorld` now rethrowing.
+
+Original brief:
 
 Edit `runtime.ts`, `app-store.ts`, `local-storage-repository.ts`, and UI feedback. Subscribe to meaningful scene revisions, debounce capture for the actual current room, and avoid reloading that room in response. Decide how repository write failures surface; changing the repository result contract requires all-three review. Consider pagehide capture and tab lifecycle, but do not rely on an async network write always completing during page shutdown.
 

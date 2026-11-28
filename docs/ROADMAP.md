@@ -24,13 +24,13 @@ Status labels: **✅ done in bootstrap** means code exists (see verification col
 | P0 | Sites compatibility and audience decision | ⏳ todo | Zihao + team; test actual runtime/build/session path, resolve audience before publication |
 | P0 for public access | App auth and session rate limiting | ⏳ todo | Andrés + Zihao; unauthenticated/over-limit requests cannot spend credits |
 | P0 | Timed honest demo and fallback rehearsal | ⏳ todo | All; two consecutive 90–120 s runs, mock announced if used |
-| P1 | Context pushes on all relevant state changes | ⏳ todo | Zihao + Andrés; palace/room creation, renames, navigation stay current without flooding |
+| P1 | Context pushes on all relevant state changes | 🟡 implemented, needs live check | Zihao + Andrés; debounced/deduped in `context-sync.ts`, Node-tested only; verify tap/create/rename/“where am I” in a real Live session |
 | P1 | Delayed-command outcome/stale-delegation handling | ⏳ todo | All; scheduled failure and interruption behavior observable, protocol defined first |
 | P1 | Camera target restart / room exit transition | ⏳ todo | Samuel; target changes work after camera arrival and drag |
 | P1 | Instancing and mobile profiling | ⏳ todo | Samuel; measured reduction in draw calls, equivalent count/highlight semantics |
 | P1 | Growth celebration and improved characters | ⏳ todo | Samuel; brief visible effect, no event replay on unrelated renders |
 | P1 | Graph/curve, projectile trajectory, fraction pie | ⏳ todo | Samuel + shared owners; one bounded primitive at a time with accurate units/labels and tests |
-| P1 | Robust scene autosave and save-failure UI | ⏳ todo | Zihao; mid-room reload preserves latest scene; no false durable-save claim |
+| P1 | Robust scene autosave and save-failure UI | 🟡 implemented, needs device check | Zihao; autosave + “Not saved” badge, Node-tested only; confirm mid-room reload on a real device; `saveWorld` rethrow needs all-three review |
 | P2 | Server/D1 persistence with identity and migrations | ⏳ todo | Zihao; per-user isolation, conflicts/retries, migration tests; server memory alone is insufficient |
 | P2 | PDF ingestion and upload UI | ⏳ todo | Andrés + Zihao; `/api/documents` currently 501; extraction/review pipeline required |
 | P2 | Whole-palace dollhouse overview | ⏳ todo | Samuel; optional after demo stability; existing room shell is already dollhouse-like |
