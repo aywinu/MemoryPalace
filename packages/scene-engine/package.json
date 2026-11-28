@@ -13,7 +13,12 @@
     "test": "vitest run --root ../.. packages/scene-engine"
   },
   "dependencies": {
-    "@memory-palace/shared": "0.1.0"
+    "@memory-palace/shared": "0.1.0",
+    "@react-three/postprocessing": "^3.2.2",
+    "@react-three/rapier": "^2.2.0",
+    "maath": "^0.10.8",
+    "n8ao": "^2.1.0",
+    "postprocessing": "^6.39.6"
   },
   "peerDependencies": {
     "@react-three/drei": "^10.7.9",

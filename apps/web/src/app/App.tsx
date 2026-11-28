@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useMemo, useState, useSyncExternalStore } from 'react';
 import { MemoryPalaceCanvas } from '@memory-palace/scene-engine';
 import { useRuntime } from '../hooks/useRuntime';
 import { useAppState, useSceneSnapshot } from '../hooks/useStores';
@@ -23,6 +23,7 @@ function Shell({ runtime }: { runtime: Runtime }) {
   const { store, scene, agent } = runtime;
   const state = useAppState(store);
   const snapshot = useSceneSnapshot(scene);
+  const cameraRequest = useSyncExternalStore(store.subscribe, store.getCameraRequest);
   const voice = useVoiceAgent(agent);
   const orientation = useDeviceOrientation();
   const quality = useMemo(detectQuality, []);
@@ -34,11 +35,12 @@ function Shell({ runtime }: { runtime: Runtime }) {
   return (
     <div className="mp-app">
       <div className="mp-canvas">
-        <ErrorBoundary fallback={(err) => <ErrorScreen error={new Error(`3D view failed: ${err.message}. Does this browser support WebGL?`)} />}>
+        <ErrorBoundary autoRecover fallback={(err) => <ErrorScreen error={new Error(`3D view failed: ${err.message}. Does this browser support WebGL?`)} />}>
           <MemoryPalaceCanvas
             world={state.world}
             location={state.location}
             scene={snapshot}
+            cameraRequest={cameraRequest}
             onSelectPalace={(palaceId) => store.run('SELECT_PALACE', { target: palaceId })}
             onSelectRoom={(_palaceId, roomId) => store.run('SELECT_ROOM', { target: roomId })}
             cameraMode={orientationActive ? 'orientation' : 'orbit'}

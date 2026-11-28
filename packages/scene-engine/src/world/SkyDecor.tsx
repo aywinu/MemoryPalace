@@ -1,57 +1,61 @@
-import { useMemo, useRef } from 'react';
+import { useLayoutEffect, useMemo, useRef } from 'react';
 import { useFrame } from '@react-three/fiber';
 import * as THREE from 'three';
 import { seededRandom } from '../palaces/themes';
+import { ModelFallback } from '../models/Model';
+import { KayInstances } from '../models/KayModel';
+import { KAY } from '../models/kaykit-catalog';
 
-/** Drifting low-poly clouds and tiny far islets. No textures, no network. */
-
-const puff = new THREE.IcosahedronGeometry(1, 0);
-const islet = new THREE.ConeGeometry(0.9, 1.6, 6);
-// Emissive so cloud undersides stay white instead of turning grey in shadow.
-const cloudMaterial = new THREE.MeshStandardMaterial({ color: '#ffffff', emissive: '#eef6ff', emissiveIntensity: 0.55, flatShading: true, roughness: 1 });
-const isletMaterial = new THREE.MeshStandardMaterial({ color: '#9ad3a8', flatShading: true });
-
-export function SkyDecor() {
-  const group = useRef<THREE.Group>(null);
-  const clouds = useMemo(() => {
+const plane = new THREE.PlaneGeometry(1, 1);
+const cloudVertex = `varying vec2 vUv; varying float shade; uniform float time;
+void main(){
+ vUv=uv; vec4 center=instanceMatrix*vec4(0.,0.,0.,1.);
+ center.x += sin(time*.025+center.z)*1.7;
+ shade = .5+.5*sin(center.x+center.z);
+ vec4 mv=modelViewMatrix*center;
+ mv.xy += position.xy*vec2(length(instanceMatrix[0].xyz),length(instanceMatrix[1].xyz));
+ gl_Position=projectionMatrix*mv;
+}`;
+const cloudFragment = `varying vec2 vUv; varying float shade; uniform float night;
+float puff(vec2 p, vec2 c,float s){return exp(-dot(p-c,p-c)*s);}
+void main(){
+ vec2 p=(vUv-.5)*2.;
+ float d=puff(p,vec2(-.34,-.08),5.)+puff(p,vec2(.0,.14),7.)+puff(p,vec2(.38,-.04),6.);
+ float a=smoothstep(.12,1.3,d)*.68;
+ vec3 c=mix(vec3(.61,.72,.79),vec3(1.,.94,.84),clamp(vUv.y*.85+shade*.15,0.,1.));
+ gl_FragColor=vec4(mix(c,c*vec3(.18,.24,.4),night),a);
+ #include <tonemapping_fragment>
+ #include <colorspace_fragment>
+}`;
+/** Layered soft billboards provide volume without drei Cloud's CDN texture. */
+export function CloudSea({ low = false, night = false }: { low?: boolean; night?: boolean }) {
+  const mesh = useRef<THREE.InstancedMesh>(null);
+  const uniforms = useMemo(() => ({ time: { value: 0 }, night: { value: night ? 1 : 0 } }), [night]);
+  const count = low ? 22 : 80;
+  useLayoutEffect(() => {
+    if (!mesh.current) return;
+    const random = seededRandom(904), dummy = new THREE.Object3D();
+    for (let i = 0; i < count; i++) {
+      dummy.position.set((random() - 0.5) * 115, -8 - random() * 8, -48 + random() * 85);
+      dummy.scale.set(12 + random() * 16, 5 + random() * 5, 1);
+      dummy.updateMatrix(); mesh.current.setMatrixAt(i, dummy.matrix);
+    }
+    mesh.current.instanceMatrix.needsUpdate = true;
+  }, [count]);
+  useFrame(({ clock }) => { uniforms.time.value = clock.elapsedTime; });
+  return <instancedMesh ref={mesh} args={[plane, undefined, count]} frustumCulled={false} renderOrder={-2} raycast={() => {}}>
+    <shaderMaterial uniforms={uniforms} vertexShader={cloudVertex} fragmentShader={cloudFragment} transparent depthWrite={false} />
+  </instancedMesh>;
+}
+export function SkyDecor({ active = true, low = false, night = false }: { active?: boolean; low?: boolean; night?: boolean }) {
+  const clouds = useRef<THREE.Group>(null);
+  const placements = useMemo(() => {
     const random = seededRandom(42);
-    return Array.from({ length: 9 }, () => ({
-      x: (random() - 0.5) * 70,
-      y: 7 + random() * 6,
-      z: -38 + random() * 22,
-      scale: 0.45 + random() * 0.7,
-      speed: 0.2 + random() * 0.3,
-      puffs: Array.from({ length: 3 + Math.floor(random() * 3) }, (_, i) => ({ x: i * 1.1 - 1.2, y: random() * 0.4, s: 0.7 + random() * 0.6 })),
-    }));
-  }, []);
-  const islets = useMemo(() => {
-    const random = seededRandom(7);
-    return Array.from({ length: 6 }, () => ({ x: (random() - 0.5) * 70, y: -6 - random() * 6, z: -30 - random() * 20, s: 0.6 + random() }));
-  }, []);
-
-  useFrame((_, dt) => {
-    group.current?.children.forEach((child, i) => {
-      const cloud = clouds[i];
-      if (!cloud) return;
-      child.position.x += cloud.speed * dt;
-      if (child.position.x > 34) child.position.x = -34;
-    });
-  });
-
-  return (
-    <>
-      <group ref={group}>
-        {clouds.map((cloud, i) => (
-          <group key={i} position={[cloud.x, cloud.y, cloud.z]} scale={cloud.scale}>
-            {cloud.puffs.map((p, j) => (
-              <mesh key={j} geometry={puff} material={cloudMaterial} position={[p.x, p.y, 0]} scale={[p.s, p.s * 0.7, p.s]} />
-            ))}
-          </group>
-        ))}
-      </group>
-      {islets.map((i, k) => (
-        <mesh key={k} geometry={islet} material={isletMaterial} position={[i.x, i.y, i.z]} rotation={[Math.PI, 0, 0]} scale={i.s} />
-      ))}
-    </>
-  );
+    return Array.from({ length: low ? 4 : 10 }, (_, i) => ({ id: `cloud-${i}`, position: [(random() - 0.5) * 50, -3.5 - random() * 2, -20 + random() * 30] as [number, number, number], scale: 1.1 + random() * 1.8, rotation: random() * 6 }));
+  }, [low]);
+  useFrame(({ clock }) => { if (active && clouds.current) clouds.current.position.x = Math.sin(clock.elapsedTime * 0.025) * 3; });
+  return <>
+    <CloudSea low={low} night={night} />
+    <group ref={clouds}><ModelFallback fallback={null}><KayInstances path={KAY.cloud} placements={placements} low /></ModelFallback></group>
+  </>;
 }

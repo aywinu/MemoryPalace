@@ -1,3 +1,4 @@
+import { withBounds } from '../primitives/placement';
 import {
   SceneCommandSchema,
   createEmptyScene,
@@ -71,7 +72,7 @@ export class SceneController implements SceneCommandExecutor {
   }
 
   describe(): SceneSummary {
-    return summarizeScene(this.scene);
+    return summarizeScene({ ...this.scene, objects: this.scene.objects.map(withBounds) });
   }
 
   get pendingCount(): number {
@@ -122,7 +123,11 @@ export class SceneController implements SceneCommandExecutor {
 
   /** Barge-in: drop everything not yet applied. Returns cancelled ids. */
   cancelPending(reason = 'interrupted'): string[] {
-    return this.cancel([...this.pending.keys()], reason);
+    const cancelled = this.cancel([...this.pending.keys()], reason);
+    // Applied builds finish instantly on interruption; pending ADD_PARTS never run.
+    this.scene = { ...this.scene, objects: this.scene.objects.map(o => o.model ? { ...o, model: { parts: o.model.parts.map(p => ({ ...p, revealMs: 0 })) } } : o) };
+    this.notify();
+    return cancelled;
   }
 
   cancelSequence(sequenceId: string, reason = 'sequence cancelled'): string[] {

@@ -1,3 +1,7 @@
+import type { z } from 'zod';
+import type { CameraParametersSchema } from './world-building-schema';
+export type CameraRequest = z.infer<typeof CameraParametersSchema> & { id: string };
+import type { ModelSearchResult } from './creative-schema';
 import type { NavigationCommand, NavigationResult } from './navigation-schema';
 import type { SceneCommand, SceneCommandResult, SceneSnapshot, SceneSummary } from './scene-schema';
 
@@ -18,12 +22,14 @@ import type { SceneCommand, SceneCommandResult, SceneSnapshot, SceneSummary } fr
  * or the scene engine.
  */
 export interface AgentToolRouter {
+  camera?(request: CameraRequest): { ok: boolean; error?: { code: string; message: string } } | Promise<{ ok: boolean; error?: { code: string; message: string } }>;
   /** Executes against the authoritative app state (world / palace / room). */
   navigate(command: NavigationCommand): NavigationResult | Promise<NavigationResult>;
   /** Forwards to the scene engine of the room currently on screen. */
   scene(command: SceneCommand): SceneCommandResult | Promise<SceneCommandResult>;
   /** Token-cheap description of what is visible now. */
   describeScene(): SceneSummary;
+  searchModels?(query: string, limit?: number): ModelSearchResult[] | Promise<ModelSearchResult[]>;
 }
 
 /** A function call produced by the model, exactly as received. */

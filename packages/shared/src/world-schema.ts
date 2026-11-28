@@ -1,3 +1,4 @@
+import { TimeOfDaySchema } from './world-building-schema';
 import { z } from 'zod';
 import { IsoDateSchema, SchemaVersionSchema } from './types';
 import { PalaceStateSchema } from './palace-schema';
@@ -5,6 +6,7 @@ import { PalaceStateSchema } from './palace-schema';
 /** The user's whole knowledge universe. One demo user for the hackathon. */
 export const WorldStateSchema = z.object({
   schemaVersion: SchemaVersionSchema,
+  timeOfDay: TimeOfDaySchema.optional(),
   ownerId: z.string().min(1).max(80),
   palaces: z.array(PalaceStateSchema).max(64),
   updatedAt: IsoDateSchema,

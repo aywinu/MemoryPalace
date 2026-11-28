@@ -2,6 +2,7 @@ import type { NavigationCommandInput } from './navigation-schema';
 import type { SceneCommandInput } from './scene-schema';
 
 /**
+ * OFFLINE MOCK FIXTURES, not topic-specific engine logic.
  * Example payloads — the same shapes the voice agent will produce.
  * Use them to develop each module without the others:
  *  - Samuel: feed EXAMPLE_MULTIPLICATION_SCRIPT into his SceneController / dev bench.
@@ -53,4 +54,11 @@ export const EXAMPLE_NAVIGATION_COMMANDS: NavigationCommandInput[] = [
   { version: 1, commandId: 'nav-4', action: 'NAVIGATE_TO_WORLD', parameters: {} },
   { version: 1, commandId: 'nav-5', action: 'CREATE_PALACE', parameters: { name: 'Biology', subject: 'Biology' } },
   { version: 1, commandId: 'nav-6', action: 'FIND_KNOWLEDGE', parameters: { query: 'exponential growth' } },
+];
+
+/** Round 4: data-only construction, local part targeting, spatial placement and motion. */
+export const EXAMPLE_DNA_SCRIPT: SceneCommandInput[] = [
+  { version: 1, commandId: 'dna-reset', action: 'RESET_SCENE', replace: 'pending', parameters: {} },
+  { version: 1, commandId: 'dna-build', action: 'BUILD_MODEL', parameters: { modelId: 'dna', generator: { kind: 'helix', turns: 2, height: 2.4, radius: 0.55, rungs: 20, double: true, rungColors: ['#63e6be', '#ffd166', '#f284a5', '#aa96ff'] }, placement: { slot: 'center' }, build: { mode: 'sequential' } } },
+  { version: 1, commandId: 'dna-highlight', action: 'HIGHLIGHT_OBJECT', delayMs: 1800, parameters: { targetId: 'dna/rung-1-a' } },
 ];

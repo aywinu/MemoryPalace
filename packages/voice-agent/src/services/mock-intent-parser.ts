@@ -1,3 +1,5 @@
+import { worldBuildingDemo, networkDiagramDemo } from './mock-round5-demos';
+import { creativeDemo } from './mock-creative-demos';
 import { normalizeText, resolveByName, type LocationDescription, type WorldOverview } from '@memory-palace/shared';
 
 /**
@@ -60,7 +62,7 @@ function gravityLesson(gravity: boolean): MockStep[] {
     { tool: { name: 'reset_scene', args: { sequenceId, replace: 'pending' } } },
     { tool: { name: 'set_environment', args: { gravity, sequenceId } } },
     { tool: { name: 'spawn_object', args: { objectId: 'scientist', assetId: 'character', position: { x: -1.2, y: 0, z: 0 }, label: 'scientist', sequenceId } } },
-    { tool: { name: 'spawn_object', args: { objectId: 'ball', assetId: 'ball', position: { x: -0.5, y: 2.4, z: 0 }, animation: 'none', sequenceId } } },
+    { tool: { name: 'spawn_object', args: { objectId: 'ball', assetId: 'ball', position: { x: -0.5, y: 2.4, z: 0 }, animation: 'none', physics: { body: 'dynamic', collider: 'ball', restitution: 0.65 }, sequenceId } } },
     { say: gravity ? 'Watch our scientist let go of the ball…' : 'Now imagine we switch gravity off…' },
     { waitMs: 900, tool: { name: 'play_animation', args: { targetId: 'ball', animation: gravity ? 'fall' : 'float', loop: !gravity, sequenceId } } },
     {
@@ -69,19 +71,6 @@ function gravityLesson(gravity: boolean): MockStep[] {
         : 'The ball just floats. Without gravity, nothing pulls it down, so it keeps doing what it was doing.',
     },
     { tool: { name: 'highlight_object', args: { targetId: 'ball', sequenceId } } },
-  ];
-}
-
-function networkLesson(): MockStep[] {
-  const sequenceId = 'tcp-udp';
-  return [
-    { tool: { name: 'reset_scene', args: { sequenceId, replace: 'pending' } } },
-    { say: 'Meet two couriers. The blue robot is TCP, the orange one is UDP.' },
-    { tool: { name: 'spawn_object', args: { objectId: 'tcp-courier', assetId: 'robot', position: { x: -2, y: 0, z: -0.8 }, label: 'TCP', color: '#54a0ff', sequenceId } } },
-    { tool: { name: 'spawn_object', args: { objectId: 'udp-courier', assetId: 'character', position: { x: -2, y: 0, z: 0.9 }, label: 'UDP', color: '#ff9f43', sequenceId } } },
-    { waitMs: 900, say: 'TCP checks every parcel arrives, in order. UDP just runs — faster, but parcels can get lost.' },
-    { tool: { name: 'move_object', args: { targetId: 'tcp-courier', to: { x: 2, y: 0, z: -0.8 }, durationMs: 2400, sequenceId } } },
-    { tool: { name: 'move_object', args: { targetId: 'udp-courier', to: { x: 2.4, y: 0, z: 0.9 }, durationMs: 1000, sequenceId } } },
   ];
 }
 
@@ -108,6 +97,8 @@ export function planMockResponse(rawText: string, context: MockContext): MockSte
   const currentPalaceId = location.view === 'world' ? undefined : location.palaceId;
 
   if (!text) return [];
+  const worldBuild = worldBuildingDemo(text, context);
+  if (worldBuild) return worldBuild;
 
   // ── World management ─────────────────────────────────────────────────
   if (/\b(create|new|start|crea|nuevo|empez)/.test(text) && /\b(palace|palacio)\b|start learning|empezar a aprender/.test(text)) {
@@ -157,6 +148,9 @@ export function planMockResponse(rawText: string, context: MockContext): MockSte
     return [{ tool: { name: 'list_palaces', args: {} } }, { say: `You have ${context.world.palaces.length} palaces: ${names}.` }];
   }
 
+  const creative = creativeDemo(text);
+  if (creative) return [...(location.view === 'room' ? [] : ensureRoom(context, 'Gravity')), ...creative];
+
   // ── Lessons ──────────────────────────────────────────────────────────
   if (/\b(no|without|sin|zero|turn off)\b.*\b(gravity|gravedad)\b/.test(text)) {
     return [...ensureRoom(context, 'Gravity'), ...gravityLesson(false)];
@@ -165,7 +159,7 @@ export function planMockResponse(rawText: string, context: MockContext): MockSte
     return [...ensureRoom(context, 'Gravity'), ...gravityLesson(true)];
   }
   if (/\b(tcp|udp)\b/.test(text)) {
-    return [...ensureRoom(context, 'Computer Networks'), ...networkLesson()];
+    return [...ensureRoom(context, 'Computer Networks'), ...networkDiagramDemo()];
   }
   const baskets = numberNear(text, /baskets?|cestas?|groups?/);
   if (baskets !== undefined) {
@@ -204,7 +198,7 @@ export function planMockResponse(rawText: string, context: MockContext): MockSte
 
   return [
     {
-      say: `(Mock agent) I only understand scripted phrases, like "take me to Mathematics", "explain multiplication", "show me only two baskets", "what if there was no gravity?", "save this as a new room" or "go back outside". Real conversation needs GPT-Live mode.`,
+      say: `(Mock agent) I only understand scripted phrases, like "take me to Mathematics", "explain multiplication", "show me only two baskets", "what if there was no gravity?", "save this as a new room" or "go back outside". Also try "explain DNA", "what is a genome?", "show me exponential growth", "build a water molecule", "teach me about livestock", "ganadería", "show me cows", "show me a farm", "dinosaurs", "projectile motion", "throw a ball", "on the Moon", "pendulum" or "solar system". Real conversation needs GPT-Live mode.`,
     },
   ];
 }

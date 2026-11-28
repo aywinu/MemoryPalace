@@ -415,3 +415,120 @@ Concurrent renderer additions also define `ModelDefinition` (`source:'glb'`, `pa
 All three developers co-own shared contracts; implementations remain owned by the person shown at the interface boundary. A breaking change to persisted fields, command meanings, enum values, required parameters, or integration method signatures requires an agreed version bump and migration. Both `version` (commands) and `schemaVersion` (world/scenes) currently use `SCHEMA_VERSION=1`. Do not silently start emitting v2 against v1 discriminated unions.
 
 For compatible additions, discuss old-client behavior: Zod strips unknown object keys by default, but enum/action additions still require support in consumers. New asset ids need registry/rendering coverage before tools advertise them. Ship fixtures, validation tests, routing/reducer changes, migrations if necessary, and this reference together. There is no migration framework today; invalid stored versions fall back to seed, which is not an acceptable silent production migration. Follow [Changing a shared contract](INTEGRATION.md#changing-a-shared-contract).
+
+## Round 4 additions
+
+Additive contract, still `version: 1` / `schemaVersion: 1`. The agent supplies validated JSON, never JavaScript, shaders or mathematical expressions. Existing catalogue commands and snapshots remain supported. Source: `packages/shared/src/creative-schema.ts`, `scene-schema.ts`; runnable DNA fixture: `EXAMPLE_DNA_SCRIPT`.
+
+### Space, placement and persistence
+
+Room metres: +x is the learner's right, +y is up, +z is front/toward the camera. The camera looks along −z. Usable floor is x ∈ [−4,4], z ∈ [−3,3], y=0. New `rotationDeg:{x,y,z}` uses intrinsic XYZ degrees; legacy `rotationY` remains radians. `facing` yaw is camera=0°, left=−90°, right=90°, away=180°; explicit rotationDeg wins.
+
+`SPAWN_OBJECT`, `SPAWN_MODEL`, `BUILD_MODEL`, `PLOT_FUNCTION` and `MOVE_OBJECT` accept optional `position`, `placement` and `float`. MOVE_OBJECT also retains `to`. Slots: center, left, right, front, back, front-left, front-right, back-left, back-right, stage. `relativeTo` plus left/right/front/behind/above/below/on uses rotated world AABBs and a default gap of 0.2 m (`on` touches the top). Placement wins; position is then an offset. The bottom snaps to the floor unless float, explicit y, or above/on/below requests elevation. Bounds clamp inside the floor; oversized footprints scale uniformly to fit. A bounded deterministic XZ search separates overlapping AABBs; if the floor is crowded, the result reports a warning instead of looping indefinitely. CREATE_GROUP retains its established counting layout.
+
+Applied placement results include `resolvedPosition`; created models/plots also suggest `SET_CAMERA_TARGET` and a framing distance in `cameraSuggestion`. Suggestions never jump the camera automatically. `describe_scene` and `summarizeScene` report rounded positions, AABB size and yaw degrees, including members of groups (subject to the summary's 24-object default cap). Bounds describe the saved logical pose, not a physics replay.
+
+Snapshots use the existing `objects` array. `objects[].model.parts` stores expanded parts, `library` stores a validated local asset path/key/normalization metadata, and `plot` stores named-function parameters. Optional behavior, keyframe tracks, physics settings and constraints persist. Old snapshots do not need any new fields. Built models retain a legacy assetId placeholder for older consumers; new renderers dispatch on model/library/plot before assetId. Limits: 300 objects, 40 labels, 80 authored parts per call, 400 expanded parts per model, 1500 parts per scene, 100 constraints. Updates reject atomically when limits fail.
+
+### Parts, generators and plots
+
+Parts have local centre positions relative to a bottom-centre model origin. Box/plane use dimensions x/y/z; sphere uses diameter x; cylinder/cone/capsule use height y and diameters x/z; torus/ring use outer diameter x and thickness y; text uses height y. Tube points are local and use radius; size is ignored for tubes. Text is ≤24 characters and uses local HTML (no font fetch). Repeat includes the original and supports ≤50 copies, additive offset/rotation steps, multiplicative scale steps and ≤8 cycling colours. Part IDs must remain unique after expansion. Target an individual part as `modelId/partId` in highlight, animation, move, transform, removal, labels and camera tools. Part movement uses local coordinates.
+
+Deterministic generators: **helix, grid, radial, stack, chain, tree, molecule**. Helix produces smooth backbones and two coloured halves per double-helix rung; tree supports depth≤4 and branching≤3; molecule supports ≤40 atoms and validates bond endpoints. Materials: matte, glossy, metal, glass (transparent, no transmission), glow, toon.
+
+PLOT_FUNCTION supports linear, quadratic, cubic, exponential, logarithmic, sine, cosine, sqrt and abs. Coefficients mean:
+
+- linear ax+b; quadratic ax²+bx+c; cubic ax³+bx²+cx+d;
+- exponential a·bˣ+c; logarithmic a·ln(bx)+c;
+- sine/cosine a·fn(bx+c)+d; sqrt/abs a·fn(bx+c)+d.
+
+Defaults: a=b=1,c=d=0, except linear b=0. Domain min must be less than max. At most 200 samples; invalid-domain/NaN samples form gaps and overflow clips at ±1,000,000 before normalization into the requested metre dimensions. An entirely invalid domain rejects. Curves can draw progressively with axes. No eval or expression parser exists.
+
+### Library, motion and physics
+
+`search_models` is a query, not a scene mutation. Optional `AgentToolRouter.searchModels(query,limit)` keeps older hosts compatible. The bridge loads `/assets/model-library.json` once, with retry after failure, and rechecks the current room before a delayed load can spawn. Search matches names/tags/packs and English/Spanish synonyms; sheep falls back to alpaca when absent. `SPAWN_MODEL` validates keys at runtime and returns NOT_FOUND with five nearest keys. The manifest's rounded zero dimensions use a 1 mm minimum for spatial estimates; the renderer measures loaded rest-pose bounds for height normalization. Both local GLB and GLTF assets are supported.
+
+Aliases idle/walk/run/eat/attack/jump/death/sit/wave/cheer/swim/fly map to available clip names, ignoring armature prefixes; transitions crossfade over 0.3 s. Count≤20 creates individually addressable herd members (`herd-1`, etc.) plus the group target. Wander/graze/flock are seeded; follow-path/patrol loop; orbit, spin, bounce, pendulum, hover, swim and fly use pure kinematics. Speed selects idle/walk/run unless an explicit library clip overrides it.
+
+ANIMATE accepts ≤24 strictly increasing keyframes, t≤30 seconds, optional looping/pingpong and linear/easeInOut/easeOut/bounce/elastic easing. Sparse channels carry their previous values. Tool-level delayMs schedules the command; a direct command can alternatively put delayMs in animation parameters.
+
+SET_PHYSICS controls enabled, gravity (default 0,−9.81,0) and timeScale 0.1–2. Physics bodies are dynamic/fixed/kinematic with mass, restitution, friction and auto/ball/cuboid/hull colliders. Dynamic bodies own position/rotation; use kinematic bodies for authored paths. LAUNCH resets to the saved position then sets velocity, with optional trajectory Trail and velocity arrow. Heading 0°=+z,90°=+x; angleDeg is elevation. APPLY_IMPULSE supports torque. Rope/spring/hinge constraints have body-local anchors. Physics uses Rapier's fixed 1/60 s step, floor/wall colliders, and pauses in hidden documents; leaving the room unmounts its simulation. A built model is a single rigid body that can fall/tumble; independently collapsing assemblies use multiple model bodies. Saves restore initial logical poses, not transient solver velocities/joint state.
+
+Applied sequential builds finish immediately on `cancelPending`; pending ADD_PARTS/other commands are discarded. This keeps interruption semantics consistent without removing already-created educational content. High quality uses bevelled boxes, smooth tubes, shadows and placement sparkles; low quality reduces segments, sparkle work and shadows. Large batches instance compatible shapes/materials; individually animated or highlighted parts remain addressable.
+
+### New command examples
+
+Each line is an independent version-1 payload (references assume the named objects exist). All commands also support existing sequenceId/delayMs/replace metadata.
+
+```json
+{"version":1,"commandId":"build","action":"BUILD_MODEL","parameters":{"modelId":"dna","generator":{"kind":"helix","turns":2,"height":2.4,"radius":0.55,"rungs":20,"double":true},"placement":{"slot":"center"},"build":{"mode":"sequential"}}}
+{"version":1,"commandId":"append","action":"ADD_PARTS","parameters":{"modelId":"dna","parts":[{"id":"marker","shape":"sphere","size":{"x":0.2,"y":0.2,"z":0.2},"position":{"x":0,"y":1,"z":0},"color":"#ffd166"}]}}
+{"version":1,"commandId":"remove","action":"REMOVE_PARTS","parameters":{"modelId":"dna","partIds":["marker"]}}
+{"version":1,"commandId":"plot","action":"PLOT_FUNCTION","parameters":{"plotId":"growth","fn":"exponential","coefficients":{"b":2},"domain":{"min":0,"max":5},"animateDraw":true}}
+{"version":1,"commandId":"herd","action":"SPAWN_MODEL","parameters":{"objectId":"herd","modelKey":"animals-pack-cow","count":3,"height":1,"behavior":{"kind":"graze"}}}
+{"version":1,"commandId":"orbit","action":"SET_BEHAVIOR","parameters":{"targetId":"earth","behavior":{"kind":"orbit","targetId":"sun","radius":2,"period":12}}}
+{"version":1,"commandId":"beat","action":"ANIMATE","parameters":{"targetId":"heart","keyframes":[{"t":0,"scale":1},{"t":0.4,"scale":1.15}],"loop":"pingpong"}}
+{"version":1,"commandId":"moon","action":"SET_PHYSICS","parameters":{"enabled":true,"gravity":{"x":0,"y":-1.62,"z":0},"timeScale":0.65}}
+{"version":1,"commandId":"push","action":"APPLY_IMPULSE","parameters":{"targetId":"ball","impulse":{"x":1,"y":3,"z":0}}}
+{"version":1,"commandId":"throw","action":"LAUNCH","parameters":{"targetId":"ball","speed":5,"angleDeg":45,"trail":true,"velocityArrow":true}}
+{"version":1,"commandId":"rope","action":"ADD_CONSTRAINT","parameters":{"kind":"rope","a":"pivot","b":"bob","length":2}}
+```
+
+Query tool arguments: `search_models({"query":"vaca","limit":5})`.
+
+### Tool transport and validation
+
+39 Responses function tools serialize to **24,991 UTF-8 bytes**. They derive from shared Zod, with a compact wire projection (shared local `$defs`, flattened generator vocabulary, no oneOf/prefixItems/default annotations). Runtime Zod still enforces exact discriminator requirements, shape-specific constraints and all limits; `strict:false` is retained. The function payload size has a <25,000-byte regression test.
+
+Node tests cover new valid/invalid schemas, deterministic expansion, placement, domain/overflow sampling, keyframes/kinematics, library search, reducer lifecycle/persistence/budgets, mock scripts, the DNA MockVoiceAgent → router → SceneController integration, and real offline Rapier gravity/impulse/joints. Browser visuals, clip appearance/orientation across all 1105 assets, desktop/phone FPS and live GPT-Live acceptance remain manual review items. No browser or network validation was performed in Round 4.
+
+## Round 5 additions
+
+All envelopes remain `version: 1`; existing snapshots and palaces remain valid. New state is optional. Function tools use lowercase names and take **parameters only**; navigation envelopes are `{version:1,commandId,action,parameters}` and scene envelopes additionally accept `sequenceId`, `delayMs`, `replace`.
+
+World commands (AppStore, not SceneController):
+
+```json
+{"version":1,"commandId":"new-island","action":"CREATE_PALACE","parameters":{"name":"Biology","appearance":{"islandStyle":"snow","team":"green","landmark":"windmill","size":"large"}}}
+{"version":1,"commandId":"style","action":"CUSTOMIZE_PALACE","parameters":{"target":"Physics","appearance":{"islandStyle":"volcanic"}}}
+{"version":1,"commandId":"move","action":"MOVE_PALACE","parameters":{"target":"Physics","direction":"left"}}
+{"version":1,"commandId":"slot","action":"MOVE_PALACE","parameters":{"target":"Physics","toSlot":4}}
+{"version":1,"commandId":"decorate","action":"DECORATE_WORLD","parameters":{"target":"Biology","items":[{"assetId":"tree","count":4,"placement":"edge"},{"modelKey":"dinosaurs-pack-trex","count":2,"placement":"front","behavior":{"kind":"wander","speed":0.2}}]}}
+{"version":1,"commandId":"night","action":"SET_TIME_OF_DAY","parameters":{"preset":"night"}}
+{"version":1,"commandId":"ask-delete","action":"DELETE_PALACE","parameters":{"target":"Biology","confirm":false}}
+{"version":1,"commandId":"confirmed-delete","action":"DELETE_PALACE","parameters":{"target":"Biology","confirm":true}}
+{"version":1,"commandId":"ask-room","action":"DELETE_ROOM","parameters":{"target":"Gravity","confirm":false}}
+{"version":1,"commandId":"confirmed-room","action":"DELETE_ROOM","parameters":{"target":"Gravity","confirm":true}}
+```
+
+Deletion requires the initial false request and a matching true request **after a separate explicit learner confirmation**. The first result is `ok:false,error.code:CONFIRMATION_REQUIRED`; the app remembers action + resolved ID in session-only state. Different targets and unsolicited `confirm:true` cannot delete. Deleting the active room returns to its palace; deleting the active palace returns to world. The mock supports `yes` / `no` for this flow.
+
+`PalaceState.appearance?` contains islandStyle (`meadow|forest|desert|snow|volcanic|tropical|crystal|autumn`), team (`blue|red|green|yellow`), landmark (`castle|church|tower|market|windmill|library|observatory|temple`), size (`small|medium|large`). Missing values use theme defaults. Library/observatory/temple currently reuse the closest KayKit base building. `positionOffset?` offsets `islandIndex`; occupied explicit slots swap. `decorations?` stores item IDs, modelKey OR assetId, count, placement and optional behavior, with **40 expanded objects maximum per palace**. `WorldState.timeOfDay?` defaults to golden and accepts dawn/day/golden/dusk/night. These fields round-trip through the existing repository.
+
+Camera is an ephemeral UI request, not persisted navigation or room state. The `camera` function tool validates `CameraParametersSchema`, then calls optional `AgentToolRouter.camera(request)`. Hosts without it return UNSUPPORTED. `CameraRequest` is `{id,action,target?,durationMs?}`; AppStore exposes `requestCamera()` / `getCameraRequest()` using its existing subscription stream. Canvas accepts `cameraRequest?: CameraRequest`. IDs deduplicate requests; new IDs allow repeated zooms. `durationMs` is per shot; pointer/wheel input cancels a flight. Tour visits every palace and returns to the overview; a tour requested in a room first goes to world. Cross-view room/palace targets navigate through normal app commands. Voice camera requests switch an orientation-driven view to orbit control.
+
+```json
+{"action":"zoom-in"}
+{"action":"top-down","durationMs":1200}
+{"action":"look-at","target":"Physics","durationMs":1800}
+{"action":"tour","durationMs":2200}
+```
+
+Other camera actions: orbit-left, orbit-right, zoom-out, close-up, wide, reset. Targets resolve palace/room/object ID or name and model/part IDs.
+
+Relational scene commands:
+
+```json
+{"version":1,"commandId":"arrow","action":"ARROW","parameters":{"arrowId":"force","from":{"targetId":"box"},"to":{"position":{"x":2,"y":1,"z":0}},"color":"#77bbff","label":"Push","animate":"grow"}}
+{"version":1,"commandId":"link","action":"CONNECT","parameters":{"linkId":"cable","from":{"targetId":"a"},"to":{"targetId":"b"},"style":"cable","sag":0.3,"label":"Flow"}}
+{"version":1,"commandId":"diagram","action":"BUILD_DIAGRAM","parameters":{"diagramId":"network","nodes":[{"id":"pc","shape":"monitor","label":"Client"},{"id":"switch","shape":"switch"},{"id":"server","shape":"server"}],"edges":[{"from":"pc","to":"switch"},{"from":"switch","to":"server","directed":true}],"layout":"line","spacing":1.6}}
+{"version":1,"commandId":"packets","action":"SEND_PACKET","parameters":{"packetId":"delivery","path":["network/pc","network/switch","network/server"],"count":8,"intervalMs":700,"speed":1.4,"reliable":true,"dropRate":0.3,"seed":17}}
+```
+
+Endpoints are exactly `{targetId}` OR `{position}`. Objects, parts and diagram nodes attach at their bounding-box surface with a gap. Links read live scene transforms each frame, including animated/physics parents; the arrow tip is the `to` end. ARROW accepts thickness/curved/label and grow/pulse/flow. CONNECT styles: cable/line/dashed/arrow/double-arrow/beam. Remove edges, packets, nodes or whole diagrams with REMOVE_OBJECT. Removing targets removes dependent edges/packet requests.
+
+BUILD_DIAGRAM accepts ≤30 nodes, ≤60 edges, layout star/ring/tree/grid/line/layered/force, center or placement, spacing and levelGap. First node is the star hub. Nodes choose modelKey OR assetId OR procedural shape (box/sphere/cylinder/monitor/server/router/switch/cloud/person/database). Layouts are deterministic and uniformly fitted to the room; nodes become addressable as `diagramId/nodeId`. Duplicate IDs, missing endpoints, and invalid library assets are rejected atomically. Scene snapshots gain optional `links?` (≤120) and `packets?` (≤20 requests). SEND_PACKET requires an already connected path, ≥2 endpoints, count≤20. Seeded loss is repeatable; reliable transfers show a timeout, one successful retry, and returning ACK. This is a teaching animation, not a transport-stack simulator. Saved packet requests replay on room entry.
+
+General-purpose generation now exposes `graph {nodes,edges}`; the old `molecule {atoms,bonds}` wire shape remains accepted for version-1 compatibility, without element-specific rendering rules. Search uses manifest names/tags, not topic substitutions; the tutor translates keywords to English. Lesson-specific material lives in clearly labelled offline mocks/fixtures. Never compute arrow rotations; prefer endpoints and diagrams.
+
+All room labels, diagram labels and packet labels use the existing system-font CanvasTexture `TextSprite`. Room objects and links have R3F-local error fallbacks. World tags retain the first sacrificial Html workaround and hide focused tags without remounting. Room pod labels now also use TextSprite. No remote fonts, new dependencies or generated assets are required.

@@ -1,3 +1,4 @@
+import { PalaceAppearanceSchema, DecorationItemSchema, TimeOfDaySchema } from './world-building-schema';
 import { z } from 'zod';
 import { IdSchema, SchemaVersionSchema, type ContractError } from './types';
 import { ThemeIdSchema } from './palace-schema';
@@ -32,8 +33,15 @@ export const NavigationCommandParameterSchemas = {
     name: z.string().min(1).max(60),
     subject: z.string().min(1).max(80).optional(),
     theme: ThemeIdSchema.optional(),
+    appearance: PalaceAppearanceSchema.optional(),
     enterPalace: z.boolean().default(true),
   }),
+  CUSTOMIZE_PALACE: z.object({ target: z.string().min(1).max(80).optional(), appearance: PalaceAppearanceSchema }),
+  DELETE_PALACE: z.object({ target: z.string().min(1).max(80), confirm: z.boolean() }),
+  DELETE_ROOM: z.object({ target: z.string().min(1).max(80), confirm: z.boolean() }),
+  MOVE_PALACE: z.object({ target: z.string().min(1).max(80), direction: z.enum(['left','right','closer','further','up','down']).optional(), toSlot: z.number().int().min(0).max(63).optional() }),
+  DECORATE_WORLD: z.object({ target: z.string().min(1).max(80).optional(), items: z.array(DecorationItemSchema).min(1).max(40) }),
+  SET_TIME_OF_DAY: z.object({ preset: TimeOfDaySchema }),
   SELECT_PALACE: z.object({
     target: z.string().min(1).max(80),
   }),
@@ -92,6 +100,12 @@ function navigationCommand<A extends NavigationAction>(action: A) {
 }
 
 export const NavigationCommandSchema = z.discriminatedUnion('action', [
+  navigationCommand('CUSTOMIZE_PALACE'),
+  navigationCommand('DELETE_PALACE'),
+  navigationCommand('DELETE_ROOM'),
+  navigationCommand('MOVE_PALACE'),
+  navigationCommand('DECORATE_WORLD'),
+  navigationCommand('SET_TIME_OF_DAY'),
   navigationCommand('LIST_PALACES'),
   navigationCommand('CREATE_PALACE'),
   navigationCommand('SELECT_PALACE'),

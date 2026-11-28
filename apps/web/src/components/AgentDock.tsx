@@ -8,7 +8,7 @@ type Voice = ReturnType<typeof useVoiceAgent>;
 function suggestionsFor(state: AppState): string[] {
   const { location } = state;
   if (location.view === 'world') {
-    return ['Take me to Mathematics', 'Where did we learn about exponential growth?', 'I want to start learning Biology. Create a new palace for it.'];
+    return ['Create a snowy biology island with a windmill', 'Give me a tour', 'Make it night', 'Make physics volcanic'];
   }
   if (location.view === 'palace') {
     const byPalace: Record<string, string[]> = {
@@ -16,7 +16,7 @@ function suggestionsFor(state: AppState): string[] {
       'palace-physics': ['Why do objects fall?'],
       'palace-computer-science': ["What's the difference between TCP and UDP?"],
     };
-    return [...(byPalace[location.palaceId] ?? []), 'Create a room for practice', 'Take me back outside'];
+    return [...(byPalace[location.palaceId] ?? []), 'Create a room for practice', 'Give this a windmill', 'Show me from above', 'Take me back outside'];
   }
   const byRoom: Record<string, string[]> = {
     'room-multiplication': ['Explain multiplication', 'Wait, show me only two baskets', 'Why are there twelve?', 'Show me another example', 'Save this as a new room'],

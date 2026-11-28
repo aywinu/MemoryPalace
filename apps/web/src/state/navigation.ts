@@ -1,5 +1,6 @@
 import {
   NavigationCommandSchema,
+  AssetIdSchema,
   createEmptyScene,
   createId,
   deriveBuildingConfig,
@@ -30,6 +31,7 @@ import {
 export interface AppState {
   world: WorldState;
   location: Location;
+  pendingDeletion?: { action: 'DELETE_PALACE' | 'DELETE_ROOM'; id: string };
 }
 
 export interface NavigationDeps {
@@ -138,7 +140,7 @@ function withSceneSaved(state: AppState, next: Location, deps: NavigationDeps): 
 }
 
 function moveTo(state: AppState, location: Location, deps: NavigationDeps): AppState {
-  return { world: withSceneSaved(state, location, deps), location };
+  return { ...state, world: withSceneSaved(state, location, deps), location };
 }
 
 /* ── executor ──────────────────────────────────────────────────────────── */
@@ -162,6 +164,55 @@ function fail(state: AppState, command: { commandId: string; action: NavigationR
 
 function run(state: AppState, command: NavigationCommand, deps: NavigationDeps): NavigationOutcome {
   switch (command.action) {
+    // Round 5: additive world-building cases; pending confirmation is session-only.
+    case 'SET_TIME_OF_DAY':
+      return ok({ ...state, world: { ...state.world, timeOfDay: command.parameters.preset, updatedAt: deps.now() } }, command);
+    case 'CUSTOMIZE_PALACE': case 'MOVE_PALACE': case 'DECORATE_WORLD': {
+      const target = command.parameters.target;
+      const palace = target ? findPalace(state.world, target) : currentPalace(state) ? { ok: true as const, value: currentPalace(state)! } : null;
+      if (!palace) return fail(state, command, { code: 'INVALID', message: 'Give a target palace or open one first' });
+      if (!palace.ok) return fail(state, command, palace.error);
+      const now = deps.now(); let updated = { ...palace.value, updatedAt: now }, world = state.world;
+      if (command.action === 'CUSTOMIZE_PALACE') updated = { ...updated, appearance: { ...updated.appearance, ...command.parameters.appearance } };
+      if (command.action === 'MOVE_PALACE') {
+        const p = command.parameters;
+        if ((p.direction === undefined) === (p.toSlot === undefined)) return fail(state, command, { code: 'INVALID', message: 'Choose direction or toSlot' });
+        if (p.toSlot !== undefined) {
+          world = { ...world, palaces: world.palaces.map(other => other.id !== updated.id && other.islandIndex === p.toSlot ? { ...other, islandIndex: updated.islandIndex, updatedAt: now } : other) };
+          updated = { ...updated, islandIndex: p.toSlot, positionOffset: { x: 0, y: 0, z: 0 } };
+        } else {
+          const v = updated.positionOffset ?? { x: 0, y: 0, z: 0 };
+          updated = { ...updated, positionOffset: { x: Math.max(-40,Math.min(40,v.x+(p.direction==='left'?-3:p.direction==='right'?3:0))), y: Math.max(-10,Math.min(15,v.y+(p.direction==='up'?2:p.direction==='down'?-2:0))), z: Math.max(-40,Math.min(40,v.z+(p.direction==='closer'?3:p.direction==='further'?-3:0))) } };
+        }
+      }
+      if (command.action === 'DECORATE_WORLD') {
+        const items = command.parameters.items, existing = updated.decorations ?? [];
+        if (items.some(i=>i.assetId && !AssetIdSchema.safeParse(i.assetId).success)) return fail(state, command, { code: 'INVALID', message: 'Unknown catalogue assetId; use search_models for library assets' });
+        if ([...existing,...items].reduce((n,i)=>n+i.count,0)>40) return fail(state, command, { code: 'CONFLICT', message: 'At most 40 decorations per palace' });
+        updated = { ...updated, decorations: [...existing,...items.map((item,i)=>({ ...item,id: `decoration-${existing.length+i+1}` }))] };
+      }
+      return ok({ ...state, world: replacePalace(world, updated, now) }, command, { palaceId: updated.id });
+    }
+    case 'DELETE_PALACE': case 'DELETE_ROOM': {
+      const found = command.action === 'DELETE_PALACE' ? findPalace(state.world, command.parameters.target) : findRoom(state, command.parameters.target);
+      if (!found.ok) return fail(state, command, found.error);
+      const value = found.value, id = 'room' in value ? value.room.id : value.id;
+      const name = 'room' in value ? value.room.title : value.name;
+      if (!command.parameters.confirm || state.pendingDeletion?.action !== command.action || state.pendingDeletion.id !== id) {
+        const next = command.parameters.confirm ? state : { ...state, pendingDeletion: { action: command.action, id } };
+        return fail(next, command, { code: 'CONFIRMATION_REQUIRED', message: `Delete ${name}${command.action==='DELETE_PALACE'?' and all its rooms':''}? This cannot be undone. Ask the learner and call again with confirm=true only after they agree.` });
+      }
+      const now = deps.now(); let world = state.world, location = state.location;
+      if ('room' in value) {
+        world = replacePalace(world, { ...value.palace, rooms: value.palace.rooms.filter(r=>r.id!==id), updatedAt: now }, now);
+        if (location.view === 'room' && location.roomId === id) location = { view: 'palace', palaceId: value.palace.id };
+      } else {
+        world = { ...world, palaces: world.palaces.filter(p=>p.id!==id), updatedAt: now };
+        if (location.view !== 'world' && location.palaceId === id) location = { view: 'world' };
+      }
+      return ok({ world, location }, command, { deletedId: id });
+    }
+
     case 'LIST_PALACES':
       return ok(state, command, summarizeWorld(state.world));
 
@@ -196,7 +247,8 @@ function run(state: AppState, command: NavigationCommand, deps: NavigationDeps):
         name: p.name,
         subject: p.subject ?? p.name,
         theme: p.theme ?? inferTheme(`${p.subject ?? ''} ${p.name}`),
-        islandIndex: Math.min(63, Math.max(-1, ...state.world.palaces.map((x) => x.islandIndex)) + 1),
+        islandIndex: Array.from({ length: 64 }, (_, i) => i).find(i => !state.world.palaces.some(p => p.islandIndex === i)) ?? 0,
+        ...(p.appearance ? { appearance: p.appearance } : {}),
         rooms: [],
         createdAt: now,
         updatedAt: now,

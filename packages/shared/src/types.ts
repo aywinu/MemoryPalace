@@ -26,7 +26,7 @@ export type Vec3 = z.infer<typeof Vec3Schema>;
 export const HexColorSchema = z.string().regex(/^#[0-9a-fA-F]{6}$/, 'colors are #rrggbb');
 
 export interface ContractError {
-  code: 'INVALID' | 'NOT_FOUND' | 'AMBIGUOUS' | 'CONFLICT' | 'UNSUPPORTED' | 'CANCELLED' | 'INTERNAL';
+  code: 'CONFIRMATION_REQUIRED' | 'INVALID' | 'NOT_FOUND' | 'AMBIGUOUS' | 'CONFLICT' | 'UNSUPPORTED' | 'CANCELLED' | 'INTERNAL';
   message: string;
   /** Names the agent can offer the user when a lookup is ambiguous. */
   candidates?: string[];

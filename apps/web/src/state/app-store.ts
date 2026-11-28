@@ -1,3 +1,4 @@
+import { CameraParametersSchema, resolveByName, type CameraRequest } from '@memory-palace/shared';
 import { createId, type NavigationCommandInput, type NavigationResult, type PalaceRepository, type SceneSnapshot, type WorldState } from '@memory-palace/shared';
 import { describeLocation, executeNavigation, type AppState } from './navigation';
 
@@ -24,6 +25,33 @@ export interface AppStoreOptions {
 
 export class AppStore {
   private state: AppState;
+  private cameraRequest: CameraRequest | undefined;
+  getCameraRequest = (): CameraRequest | undefined => this.cameraRequest;
+  requestCamera(request: CameraRequest): { ok: boolean; error?: { code: string; message: string } } {
+    const parsed = CameraParametersSchema.parse(request);
+    let target = parsed.target;
+    if (target) {
+      const scene = this.options.captureScene();
+      const candidates = [
+        ...this.state.world.palaces.map(p=>({ id:p.id,name:p.name,kind:'palace' })),
+        ...this.state.world.palaces.flatMap(p=>p.rooms.map(r=>({ id:r.id,name:r.title,kind:'room' }))),
+        ...(this.state.location.view==='room'?scene.objects.map(o=>({ id:o.id,name:o.label??o.id,kind:'object' })):[]),
+      ];
+      const match = resolveByName(candidates, target);
+      if (match.kind !== 'match') {
+        const [id,part] = target.split('/');
+        if (!scene.objects.find(o=>o.id===id)?.model?.parts.some(p=>p.id===part)) return { ok:false,error:{ code:match.kind==='ambiguous'?'AMBIGUOUS':'NOT_FOUND',message:`Camera target ${target} could not be resolved` } };
+      } else {
+        target = match.item.id;
+        if (match.item.kind==='room') this.run('SELECT_ROOM',{target},'voice');
+        else if (match.item.kind==='palace' && this.state.location.view==='room') this.run('SELECT_PALACE',{target},'voice');
+      }
+    }
+    if (parsed.action==='tour' && this.state.location.view==='room') this.run('NAVIGATE_TO_WORLD',{},'voice');
+    this.cameraRequest = { ...parsed, ...(target?{target}:{}), id: request.id };
+    for (const listener of this.listeners) listener();
+    return { ok: true };
+  }
   private readonly listeners = new Set<() => void>();
   private readonly dispatchListeners = new Set<(record: DispatchRecord) => void>();
   private saveTimer: ReturnType<typeof setTimeout> | null = null;

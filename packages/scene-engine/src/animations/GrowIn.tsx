@@ -8,10 +8,10 @@ import { easeOutBack } from './easing';
  * their stable module id, so when a palace grows only the NEW modules mount
  * and play this animation — the "knowledge becomes architecture" moment.
  */
-export function GrowIn({ children, delay = 0, duration = 0.7 }: { children: ReactNode; delay?: number; duration?: number }) {
+export function GrowIn({ children, delay = 0, duration = 0.7, animate = true }: { children: ReactNode; delay?: number; duration?: number; animate?: boolean }) {
   const ref = useRef<Group>(null);
   const elapsed = useRef(0);
-  const done = useRef(false);
+  const done = useRef(!animate);
 
   useFrame((_, dt) => {
     if (done.current || !ref.current) return;
@@ -26,7 +26,7 @@ export function GrowIn({ children, delay = 0, duration = 0.7 }: { children: Reac
   });
 
   return (
-    <group ref={ref} scale={0.0001}>
+    <group ref={ref} scale={animate ? 0.0001 : 1}>
       {children}
     </group>
   );

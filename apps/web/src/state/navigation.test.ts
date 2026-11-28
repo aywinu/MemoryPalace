@@ -156,3 +156,25 @@ describe('integration: mock agent → router → store + scene engine', () => {
     scene.dispose();
   });
 });
+
+
+describe('Round 4 DNA integration', () => {
+  it('runs MockVoiceAgent → router → SceneController and saves the built model', async () => {
+    const scene = new SceneController();
+    const store = new AppStore({ repository: new LocalStoragePalaceRepository(memoryStorage()), initialWorld: createSeedWorld(NOW), captureScene: () => scene.getSnapshot(), saveDebounceMs: 0 });
+    const agent = new MockVoiceAgent({ router: createAgentToolRouter(store, scene), getContext: () => ({ location: store.describeLocation(), world: summarizeWorld(store.getState().world) }), pacing: 0 });
+    const failures: unknown[] = [];
+    agent.on(event => { if (event.type === 'tool' && !event.outcome.ok) failures.push(event.outcome); });
+    await agent.sendText('explain DNA');
+    expect(failures).toEqual([]);
+    expect(store.getState().location.view).toBe('room');
+    const dna = scene.getSnapshot().objects.find(o => o.id === 'dna');
+    expect(dna?.model?.parts).toHaveLength(42);
+    expect(dna?.model?.parts.find(p => p.id === 'rung-1-a')?.highlighted).toBe(true);
+    expect(scene.getSnapshot().labels.find(l => l.id === 'dna-key')?.text).toContain('A ↔ T');
+    await agent.sendText('Save this as a new room');
+    expect(store.getState().world.palaces.flatMap(p => p.rooms).some(r => r.scene.objects.some(o => o.id === 'dna' && o.model?.parts.length === 42))).toBe(true);
+    scene.dispose();
+    await agent.disconnect();
+  });
+});
