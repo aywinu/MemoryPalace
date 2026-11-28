@@ -341,3 +341,15 @@ button:disabled { cursor: default; }
 
 /* Sheet over a busy 3D scene needs a near-solid surface to stay readable. */
 .mp-sheet { background: rgba(255, 255, 255, 0.94); }
+
+/* Compact: the caption lives in the free strip left of the pill, never under it. */
+.mp-app--compact { --pill-max: 15rem; }
+.mp-app--compact .mp-pill { max-width: var(--pill-max); }
+.mp-app--compact .mp-caption {
+  left: calc((100vw - var(--pill-max) - var(--right) - 0.5rem) / 2);
+  max-width: min(30rem, calc(100vw - var(--pill-max) - var(--right) - var(--left) - 1rem));
+}
+.mp-app--compact .mp-caption--beside-drawer {
+  left: calc((100vw - var(--drawer-w) - var(--right)) / 2);
+  max-width: calc(100vw - var(--drawer-w) - 2.5rem);
+}
