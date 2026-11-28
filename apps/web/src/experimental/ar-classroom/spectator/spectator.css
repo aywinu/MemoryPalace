@@ -23,3 +23,4 @@
 .sp-qr img { width: 260px; height: 260px; border-radius: 10px; margin: 8px auto; display: block; }
 .sp-qr code { display: block; font-size: 11px; word-break: break-all; opacity: .7; }
 .sp-note { font-size: 12px; opacity: .65 !important; }
+.sp-log { position: absolute; left: 14px; bottom: 14px; max-width: 60vw; max-height: 40vh; overflow: auto; margin: 0; padding: 10px; border-radius: 10px; background: rgba(0,0,0,.78); color: #9fe; font: 11px/1.4 ui-monospace, Menlo, monospace; z-index: 5; white-space: pre-wrap; }
